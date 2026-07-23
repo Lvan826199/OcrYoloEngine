@@ -17,6 +17,7 @@ def test_engine_error_carries_code_and_status():
         (ErrorCode.INVALID_IMAGE, 400),
         (ErrorCode.IMAGE_TOO_LARGE, 413),
         (ErrorCode.PATH_NOT_ALLOWED, 403),
+        (ErrorCode.DEPENDENCY_NOT_INSTALLED, 503),
         (ErrorCode.MODEL_NOT_FOUND, 404),
         (ErrorCode.TEMPLATE_NOT_FOUND, 404),
         (ErrorCode.OVERLOADED, 503),

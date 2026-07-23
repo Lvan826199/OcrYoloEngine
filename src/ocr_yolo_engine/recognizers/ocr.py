@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer
 from ocr_yolo_engine.settings import Settings, get_settings
 
@@ -36,7 +37,18 @@ class OcrRecognizer(Recognizer):
             return self._engine
         with self._init_lock:
             if self._engine is None:
-                from paddleocr import PaddleOCR  # 懒加载,避免顶层导入 paddle
+                try:
+                    from paddleocr import PaddleOCR  # 懒加载,避免顶层导入 paddle
+                except ModuleNotFoundError as exc:
+                    raise EngineError(
+                        ErrorCode.DEPENDENCY_NOT_INSTALLED,
+                        "OCR 依赖未安装,请先运行 uv sync --extra ocr",
+                        details={
+                            "method": "ocr",
+                            "package": "paddleocr",
+                            "install": "uv sync --extra ocr",
+                        },
+                    ) from exc
 
                 self._engine = PaddleOCR(
                     use_angle_cls=True, lang="ch", use_gpu=self._resolve_use_gpu()

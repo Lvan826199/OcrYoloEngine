@@ -53,6 +53,17 @@ def load_yolo_model(spec: ModelSpec) -> Any:
     # 懒加载,避免顶层导入 torch;ultralytics 未显式 re-export YOLO。
     # 装了 ultralytics 的环境会报 attr-defined,未装的环境则该 ignore 多余,
     # 故同时容忍 unused-ignore,使两类 mypy 环境均通过。
-    from ultralytics import YOLO  # type: ignore[attr-defined, unused-ignore]
+    try:
+        from ultralytics import YOLO  # type: ignore[attr-defined, unused-ignore]
+    except ModuleNotFoundError as exc:
+        raise EngineError(
+            ErrorCode.DEPENDENCY_NOT_INSTALLED,
+            "YOLO 依赖未安装,请先运行 uv sync --extra yolo",
+            details={
+                "method": "yolo",
+                "package": "ultralytics",
+                "install": "uv sync --extra yolo",
+            },
+        ) from exc
 
     return YOLO(spec.path)

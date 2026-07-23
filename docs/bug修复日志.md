@@ -6,6 +6,26 @@
 
 ---
 
+## 2026-07-23 可选依赖错误契约修复批次
+
+> 配套计划:`plan/2026-07-23-可选依赖错误契约修复计划.md`。
+
+### OCR 未安装可选依赖时裸 500
+
+- **现象**:只安装基础依赖后启动服务,调用 `/v1/ocr` 首次懒加载 OCR 引擎时抛 `ModuleNotFoundError: No module named 'paddleocr'`,最终由 ASGI 输出裸 `500 Internal Server Error` 堆栈。
+- **根因**:`OcrRecognizer._ensure_engine` 直接 `from paddleocr import PaddleOCR`,没有把可选依赖缺失转换成项目统一错误契约。
+- **修法**:新增 `DEPENDENCY_NOT_INSTALLED` 错误码(503);OCR 懒加载捕获 `ModuleNotFoundError`,返回明确的安装提示 `uv sync --extra ocr`。
+- **验证**:新增单测 `test_ocr_missing_optional_dependency_returns_engine_error`;当前缺 OCR 依赖环境中真实调用 `/v1/ocr` 返回 `503 DEPENDENCY_NOT_INSTALLED`,响应体含 `request_id/error_code/message/details`。
+
+### YOLO 未安装可选依赖时缺少统一提示
+
+- **现象**:只安装基础依赖后调用 YOLO 模型加载路径时,缺少 `ultralytics` 会裸抛导入异常,调用方只能看到内部堆栈。
+- **根因**:`load_yolo_model` 直接导入 `ultralytics.YOLO`,没有把可选依赖缺失转换成业务错误。
+- **修法**:YOLO 懒加载捕获 `ModuleNotFoundError`,统一返回 `DEPENDENCY_NOT_INSTALLED`,并在 details 中给出 `uv sync --extra yolo`。
+- **验证**:新增单测 `test_yolo_missing_optional_dependency_returns_engine_error`;`tests/unit/test_errors.py::test_status_mapping` 增补错误码 HTTP 映射。
+
+---
+
 ## 2026-06-18 工程收口修复批次
 
 > 配套计划:`plan/2026-06-18-工程收口修复计划.md`。
