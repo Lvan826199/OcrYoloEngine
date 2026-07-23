@@ -6,6 +6,19 @@
 
 ---
 
+## 2026-07-23 全量依赖安装修复批次
+
+> 配套计划:`plan/2026-07-23-全量依赖安装修复计划.md`。
+
+### 全量 OCR/YOLO extra 安装后仍无法导入
+
+- **现象**:本地 `.venv` 同时缺少 `paddleocr` 与 `ultralytics`;安装 `uv sync --extra dev --extra ocr --extra yolo` 后,`paddleocr` 导入先因缺 `setuptools` 失败,继续补齐后又因 `torch 2.10.0` 在当前 Windows 环境加载 `shm.dll` 失败,导致 OCR/YOLO 仍不可用。
+- **根因**:OCR extra 未显式声明 `paddlepaddle` 运行时需要的 `setuptools`;YOLO extra 未约束 PyTorch 版本组合,新解析到的 `torch 2.10.0` / `torchvision 0.25.0` 在当前 Windows 机器不可用。
+- **修法**:`ocr` extra 新增 `setuptools>=70`;`yolo` extra 固定为已验证可导入的 `torch>=2.5,<2.6` 与 `torchvision>=0.20,<0.21`;同步 `uv.lock` 并重装本地环境。
+- **验证**:`.venv\Scripts\python.exe` 真实导入 `torch`、`torchvision`、`paddle`、`paddleocr`、`ultralytics` 通过,版本分别为 `2.5.1`、`0.20.1`、`3.3.1`、`2.10.0`、`8.4.60`。
+
+---
+
 ## 2026-07-23 可选依赖错误契约修复批次
 
 > 配套计划:`plan/2026-07-23-可选依赖错误契约修复计划.md`。

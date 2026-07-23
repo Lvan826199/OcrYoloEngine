@@ -30,6 +30,7 @@ env/
 .mypy_cache/
 .ruff_cache/
 .coverage
+.tmp/
 
 # 模型存储目录(保留占位文件,权重仍被忽略)
 models_store/*
