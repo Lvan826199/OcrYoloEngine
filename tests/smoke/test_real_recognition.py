@@ -10,8 +10,15 @@ import numpy as np
 import pytest
 
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection
+from ocr_yolo_engine.runtime import preload_package_if_available
 
 pytestmark = pytest.mark.smoke
+
+
+@pytest.fixture(autouse=True)
+def _preload_torch_runtime() -> None:
+    """smoke 里会直接 import OCR/YOLO 重依赖,先复用项目运行时预加载保护。"""
+    preload_package_if_available("torch")
 
 
 def test_ocr_real_inference():

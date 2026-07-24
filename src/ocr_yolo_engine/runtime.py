@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import os
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from typing import cast
 
 _DLL_DIRECTORY_HANDLES: list[object] = []
 _PREPARED_DLL_PATHS: set[str] = set()
+_PRELOADED_PACKAGES: set[str] = set()
 
 
 def prepare_package_dll_directory(package: str, subdir: str = "lib") -> None:
@@ -46,3 +48,17 @@ def prepare_package_dll_directory(package: str, subdir: str = "lib") -> None:
             _DLL_DIRECTORY_HANDLES.append(handle)
 
     _PREPARED_DLL_PATHS.add(normalized)
+
+
+def preload_package_if_available(package: str, subdir: str = "lib") -> bool:
+    """包存在时先准备 DLL 路径并导入一次;包不存在则静默跳过。"""
+    if package in _PRELOADED_PACKAGES:
+        return True
+
+    if importlib.util.find_spec(package) is None:
+        return False
+
+    prepare_package_dll_directory(package, subdir=subdir)
+    importlib.import_module(package)
+    _PRELOADED_PACKAGES.add(package)
+    return True

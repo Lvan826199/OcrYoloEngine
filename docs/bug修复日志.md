@@ -10,6 +10,13 @@
 
 > 配套计划:`plan/2026-07-24-OCR-YOLO运行时依赖修复计划.md`。
 
+### 先 OCR 后 YOLO 仍触发 torch DLL 失败
+
+- **现象**:`/v1/ocr` 已返回 `200`,但同一服务进程随后调用包含 YOLO 的 `/v1/recognize` 时仍返回 `500`;堆栈落在 `ultralytics -> torch` 首次导入,报 `torch\lib\shm.dll` 或其依赖加载失败。
+- **根因**:上一轮只解决了 YOLO 先加载时的 DLL 搜索路径问题;当 PaddleOCR 先初始化并加载底层 DLL 后,再在推理工作线程里首次导入 `torch`,Windows 进程内 DLL 解析顺序仍会冲突。
+- **修法**:新增 `runtime.preload_package_if_available`,在包存在时先准备包内 DLL 路径并在主线程主动导入一次;`create_app()` 与 `build_context()` 均预加载 `torch`,覆盖 HTTP 服务和 `ocr-yolo infer --methods ocr,yolo` 两条入口;smoke 测试中直接 import OCR/YOLO 重依赖前也复用同一预加载保护。
+- **验证**:新增 `test_preload_package_imports_existing_package_once`、`test_preload_package_skips_missing_package`、`test_build_context_preloads_torch_runtime`;最小真实脚本验证“先 OCR 推理后导入 `ultralytics`”通过;普通 `ocr-yolo serve --host 0.0.0.0 --port 18100` 启动后按顺序调用 `/v1/ocr`、`/v1/detect`、`/v1/recognize`(`methods=["ocr","yolo"]`)均返回 `200`;真实冒烟 `pytest -m smoke -q` 8 个全绿。
+
 ### OCR 安装依赖后仍在服务里返回 500
 
 - **现象**:全量依赖安装后,普通 `ocr-yolo serve --host 0.0.0.0 --port 18100` 启动服务,调用 `/v1/ocr` 仍可能在 `paddleocr -> albumentations -> torch` 导入链路中报 `torch\lib\shm.dll` 加载失败;显式预导入 `torch` 后又暴露 `paddlepaddle 3.3.1` 的 OneDNN `Filter` 运行时错误。

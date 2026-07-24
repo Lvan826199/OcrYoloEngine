@@ -30,6 +30,7 @@ def test_prepare_package_dll_directory_prepends_path_once(tmp_path, monkeypatch)
     monkeypatch.setenv("PATH", "old-path")
     runtime._PREPARED_DLL_PATHS.clear()
     runtime._DLL_DIRECTORY_HANDLES.clear()
+    runtime._PRELOADED_PACKAGES.clear()
 
     runtime.prepare_package_dll_directory("fakepkg")
     runtime.prepare_package_dll_directory("fakepkg")
@@ -46,7 +47,38 @@ def test_prepare_package_dll_directory_ignores_missing_package(monkeypatch):
     monkeypatch.setenv("PATH", "old-path")
     runtime._PREPARED_DLL_PATHS.clear()
     runtime._DLL_DIRECTORY_HANDLES.clear()
+    runtime._PRELOADED_PACKAGES.clear()
 
     runtime.prepare_package_dll_directory("missing")
 
     assert runtime.os.environ["PATH"] == "old-path"
+
+
+def test_preload_package_imports_existing_package_once(monkeypatch):
+    spec = ModuleSpec("fakepkg", loader=None, is_package=True)
+    calls: list[str] = []
+
+    def fake_find_spec(name: str) -> ModuleSpec | None:
+        return spec if name == "fakepkg" else None
+
+    def fake_import_module(name: str) -> object:
+        calls.append(name)
+        return object()
+
+    monkeypatch.setattr(runtime.importlib.util, "find_spec", fake_find_spec)
+    monkeypatch.setattr(runtime.importlib, "import_module", fake_import_module)
+    monkeypatch.setattr(
+        runtime, "prepare_package_dll_directory", lambda package, subdir="lib": None
+    )
+    runtime._PRELOADED_PACKAGES.clear()
+
+    assert runtime.preload_package_if_available("fakepkg") is True
+    assert runtime.preload_package_if_available("fakepkg") is True
+    assert calls == ["fakepkg"]
+
+
+def test_preload_package_skips_missing_package(monkeypatch):
+    monkeypatch.setattr(runtime.importlib.util, "find_spec", lambda name: None)
+    runtime._PRELOADED_PACKAGES.clear()
+
+    assert runtime.preload_package_if_available("missing") is False
