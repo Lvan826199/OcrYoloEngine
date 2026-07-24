@@ -57,13 +57,18 @@
 3. 容差与 `min_confidence` 是人工审定的工程判断,改动它们要在 `description` 或提交信息里说明理由。
 4. 只写测试实际断言的字段;`expectations` 里没有的方法组,测试不得凭空假设。
 
-## 外来样例图登记（来源与许可）
+## 外来样例图登记（来源、许可与修改）
 
-`game_menu.png`、`game_race.jpg` 为开源游戏 **SuperTuxKart** 截图,取自 Wikimedia Commons,
-许可证 **CC BY-SA 4.0**(入库前经尺寸压缩/转码):
+本目录里的 `game_menu.png`、`game_race.jpg` 是开源游戏 **SuperTuxKart** 的截图样例,
+用于真实游戏画面的模板匹配、OCR 与 YOLO 回归测试。两张图均取自 Wikimedia Commons,
+原始页面标注许可证为 **CC BY-SA 4.0**，要求保留作者、来源、许可和修改说明。
 
-- `game_menu.png` ← [Menu SuperTuxKart in English.png](https://commons.wikimedia.org/wiki/File:Menu_SuperTuxKart_in_English.png),作者 TrainAndBus64
-- `game_race.jpg` ← [SuperTuxKart in-race (2018).png](https://commons.wikimedia.org/wiki/File:SuperTuxKart_in-race_(2018).png),作者 QwertyChouskie
+| 入库文件 | 原始文件 | 作者 | 原始日期 | 来源 | 许可 | 入库修改 |
+|---|---|---|---|---|---|---|
+| `game_menu.png` | `Menu SuperTuxKart in English.png` | TrainAndBus64 | 2024-02-16 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Menu_SuperTuxKart_in_English.png) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | 保持 1065x594 PNG 尺寸;作为固定回归样例入库 |
+| `game_race.jpg` | `SuperTuxKart in-race (2018).png` | QwertyChouskie | 2018-07-13 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:SuperTuxKart_in-race_(2018).png) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | 从原始 1366x768 PNG 转码为 1366x768 JPEG;作为固定回归样例入库 |
+
+归因口径:继续分发或复制这些样例图时,应一并保留上表中的作者、来源链接、许可链接和入库修改说明。
 
 用途:`tests/unit/test_game_golden.py`(模板匹配回归,从菜单图裁真实按钮再找回)、
 `tests/smoke/test_real_recognition.py`(真实 OCR 读 HUD 文字、真实 YOLO 检目标)。

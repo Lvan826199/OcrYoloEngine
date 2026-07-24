@@ -217,6 +217,10 @@ AI 助手规则以 `CLAUDE.md` 为唯一权威源；`AGENTS.md` 只作为 Codex 
 
 基于 MIT 许可证分发，详见 [LICENSE](LICENSE)。
 
+第三方样例图单独按其原许可归因:真实游戏截图样例来自 Wikimedia Commons,
+许可证为 CC BY-SA 4.0,作者、来源链接与修改说明见
+[tests/fixtures/README.md](tests/fixtures/README.md#外来样例图登记来源许可与修改)。
+
 <p align="right">(<a href="#readme-top">回到顶部</a>)</p>
 
 ---
