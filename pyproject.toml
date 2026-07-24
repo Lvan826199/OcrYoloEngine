@@ -18,11 +18,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# paddleocr 3.x 移除 use_gpu/use_angle_cls 且改了 .ocr() 返回结构,与现有适配不兼容,锁 <3。
+# paddleocr 3.x 移除 use_gpu/use_angle_cls 且改了 .ocr() 返回结构,与现有适配不兼容。
+# paddleocr 2.x 与 paddlepaddle 2.x / albumentations 1.x 组合已做 Windows 服务实测。
 # paddlepaddle 运行时会导入 setuptools,精简虚拟环境需显式声明。
 ocr = [
+    "albumentations<2",
     "paddleocr>=2.7,<3",
-    "paddlepaddle>=2.6",
+    "paddlepaddle>=2.6,<3",
     "setuptools>=70",
 ]
 # Windows 开发环境已验证 torch 2.5.x + torchvision 0.20.x 组合可正常导入。

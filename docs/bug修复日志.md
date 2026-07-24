@@ -6,6 +6,26 @@
 
 ---
 
+## 2026-07-24 OCR/YOLO 运行时依赖修复批次
+
+> 配套计划:`plan/2026-07-24-OCR-YOLO运行时依赖修复计划.md`。
+
+### OCR 安装依赖后仍在服务里返回 500
+
+- **现象**:全量依赖安装后,普通 `ocr-yolo serve --host 0.0.0.0 --port 18100` 启动服务,调用 `/v1/ocr` 仍可能在 `paddleocr -> albumentations -> torch` 导入链路中报 `torch\lib\shm.dll` 加载失败;显式预导入 `torch` 后又暴露 `paddlepaddle 3.3.1` 的 OneDNN `Filter` 运行时错误。
+- **根因**:`paddleocr 2.10.0` 与新解析到的 `paddlepaddle 3.x` 不兼容;同时 `albumentations 2.x` 在导入期会拉起 `torch`,让 OCR 路径也踩到 Windows 下 `torch` DLL 搜索问题。
+- **修法**:`ocr` extra 新增 `albumentations<2`,并把 `paddlepaddle` 约束为 `>=2.6,<3`;当前环境解析为 `albumentations 1.4.24` 与 `paddlepaddle 2.6.2`。
+- **验证**:不预导入 `torch` 的最小 `OcrRecognizer.infer` 真实推理通过;普通服务启动后 `/v1/ocr` HTTP 实测返回 `200`。
+
+### YOLO 在服务工作线程里加载 torch DLL 失败
+
+- **现象**:独立进程 `import ultralytics` 正常,但普通服务中调用 `/v1/detect` 时,`ultralytics -> torch` 在推理工作线程里仍可能报 `torch\lib\shm.dll` 或其依赖加载失败。
+- **根因**:Windows 下 PyTorch DLL 依赖对进程级搜索路径敏感;等到工作线程内首次导入 `torch` 时再由 PyTorch 自己补路径不稳定,而服务启动前把 `torch/lib` 放入 `PATH` 可稳定复现通过。
+- **修法**:新增 `runtime.prepare_package_dll_directory`,在 Windows 下把包内 DLL 目录加入 `os.add_dll_directory` 并前置到 `PATH`;`create_app()` 在推理工作线程创建前准备 `torch/lib`,OCR/YOLO 懒加载入口也做兜底调用。
+- **验证**:新增 `tests/unit/test_runtime.py` 覆盖 DLL 路径前置、去重和句柄保留;普通服务启动后 `/v1/detect` HTTP 实测返回 `200`,真实 `yolov8n` 在 `tests/fixtures/game_race.jpg` 中检出 `person`。
+
+---
+
 ## 2026-07-23 全量依赖安装修复批次
 
 > 配套计划:`plan/2026-07-23-全量依赖安装修复计划.md`。

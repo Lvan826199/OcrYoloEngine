@@ -9,6 +9,7 @@ import numpy as np
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.models.registry import ModelSpec
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer
+from ocr_yolo_engine.runtime import prepare_package_dll_directory
 
 
 class _RegistryLike(Protocol):
@@ -54,6 +55,7 @@ def load_yolo_model(spec: ModelSpec) -> Any:
     # 装了 ultralytics 的环境会报 attr-defined,未装的环境则该 ignore 多余,
     # 故同时容忍 unused-ignore,使两类 mypy 环境均通过。
     try:
+        prepare_package_dll_directory("torch")
         from ultralytics import YOLO  # type: ignore[attr-defined, unused-ignore]
     except ModuleNotFoundError as exc:
         raise EngineError(

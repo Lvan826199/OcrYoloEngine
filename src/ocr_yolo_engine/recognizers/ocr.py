@@ -9,6 +9,7 @@ import numpy as np
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer
+from ocr_yolo_engine.runtime import prepare_package_dll_directory
 from ocr_yolo_engine.settings import Settings, get_settings
 
 
@@ -38,6 +39,7 @@ class OcrRecognizer(Recognizer):
         with self._init_lock:
             if self._engine is None:
                 try:
+                    prepare_package_dll_directory("torch")
                     from paddleocr import PaddleOCR  # 懒加载,避免顶层导入 paddle
                 except ModuleNotFoundError as exc:
                     raise EngineError(

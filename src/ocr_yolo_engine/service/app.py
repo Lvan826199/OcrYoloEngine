@@ -19,6 +19,7 @@ from ocr_yolo_engine.observability.logging import (
     new_request_id,
     setup_logging,
 )
+from ocr_yolo_engine.runtime import prepare_package_dll_directory
 from ocr_yolo_engine.service.deps import AppContext, build_context
 from ocr_yolo_engine.service.routes import router
 from ocr_yolo_engine.settings import Settings
@@ -28,6 +29,8 @@ _access_logger = logging.getLogger("ocr_yolo_engine.access")
 
 def create_app(ctx: AppContext | None = None, settings: Settings | None = None) -> FastAPI:
     setup_logging()
+    # Windows 下 torch 的 DLL 需要在推理工作线程启动前进入搜索路径。
+    prepare_package_dll_directory("torch")
 
     @asynccontextmanager
     async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
