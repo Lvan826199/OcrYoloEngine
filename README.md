@@ -191,7 +191,7 @@ AI 助手规则以 `CLAUDE.md` 为唯一权威源；`AGENTS.md` 只作为 Codex 
 - [x] 资产配置 `.example` 模板模式（开箱即用 + 加载自动回退）
 - [x] 全量文档小白友好化 + 平台对接集成指南 + `/docs` 中文接口说明
 - [x] 全量代码校验修复批次：错误响应 request_id、上传接口校验契约、防解压炸弹、模板匹配防爆炸、背压语义、锁粒度与缓存键优化（v0.2.1）
-- [x] 自定义 YOLO 模型训练端到端教程（`training/README.md`，含零标注 demo 数据集生成器，CPU 实测全流程跑通）
+- [x] 自定义 YOLO 模型训练端到端教程（`training/README.md`，含 AI 辅助标注建议、labelImg 步骤、零标注 demo 数据集生成器，CPU 实测全流程跑通）
 
 ### 规划中
 
