@@ -6,6 +6,19 @@
 
 ---
 
+## 2026-08-20 依赖声明平台化防御批次
+
+> 配套计划:`plan/2026-08-20-依赖声明平台化防御计划.md`。本批次修复"声明依赖 vs 各平台实际可用组合"的冲突,并给关键约束加回归守门。此前记在「明确不改」的 torch pin 漂移问题,本批已正式解决(下方旧条目保留作历史)。
+
+### uv sync 会摧毁本地已验证环境
+
+- **现象**:`uv sync --extra dev`(check.sh 第一步)会删除 76 个包(整个 torch/paddle/clip 栈);全量 extras sync 会把 torch 2.10.0→2.5.1、torchvision 0.25.0→0.20.1、paddlepaddle 3.3.1→2.6.2、albumentations 2.0.8→1.4.24 强行降级——而 Linux 上这四个新版本组合经 10 个真实冒烟验证可用。
+- **根因**:torch/torchvision 上界(shm.dll)与 paddlepaddle/albumentations 上界(OneDNN/导入链)都是 **Windows 实测结论**,却写成了全平台约束;且 uv 的 universal 解析在分支约束不互斥时会归一成单版本,单纯加 marker 不分叉。
+- **修法**:① Windows pin 用 `sys_platform == 'win32'` 限定,非 win32 分支下界与 win32 上界**刻意互斥**(torch `>=2.6,<2.11` vs `>=2.5,<2.6` 等)迫使 uv 按平台分叉,两个分支各自钉到**实测组合**;② clip git 引用钉 40 位 commit;③ check.sh 的 sync 加 `--inexact`(只保证 dev 依赖就位,不删环境里多装的 extras 栈;CI 干净环境下与 exact 等价)。
+- **验证**:新增守门测试 `tests/unit/test_dependency_declarations.py` 5 个(marker 限定、非 win32 分支存在、uv.lock 真实分叉出双版本、clip 钉 commit、check.sh --inexact);`uv.lock` 分叉为 Windows(2.5.1/0.20.1/2.6.2/1.4.24,与改造前完全一致)与 Linux(2.10.0/0.25.0/3.3.1/2.0.8,与本机实测环境一致)两套;本机全量 extras `uv sync --dry-run` 从"删 76 包+降 4 包"缩到 3 个无关紧要变化;默认 214 个测试 + 真实冒烟 10 个全绿。
+
+---
+
 ## 2026-08-20 YOLO-World 开放词汇检测批次（顺带修复）
 
 > 配套计划:`plan/2026-08-18-YOLO-World开放词汇检测批次.md`。本节只记批次内顺带发现并修复的 bug 与「明确不改」项,新功能本身见 `CHANGELOG.md`。

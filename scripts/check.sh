@@ -4,8 +4,10 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 
-echo "==> uv sync (dev)"
-uv sync --extra dev
+echo "==> uv sync (dev, inexact)"
+# --inexact:只保证 dev 依赖就位,不删除环境里多装的 OCR/YOLO 等 extras 栈
+# (exact 模式会把本地全量依赖环境清掉;CI 从干净环境开始,两种模式等价)。
+uv sync --extra dev --inexact
 
 echo "==> ruff check"
 uv run ruff check src tests

@@ -19,23 +19,31 @@ dependencies = [
 
 [project.optional-dependencies]
 # paddleocr 3.x 移除 use_gpu/use_angle_cls 且改了 .ocr() 返回结构,与现有适配不兼容。
-# paddleocr 2.x 与 paddlepaddle 2.x / albumentations 1.x 组合已做 Windows 服务实测。
-# paddlepaddle 运行时会导入 setuptools,精简虚拟环境需显式声明。
+# paddlepaddle/albumentations 的上界是 Windows OneDNN/导入链问题的实测结论,
+# 用 sys_platform marker 限定在 win32;Linux 实测 paddle 3.3.1 + albumentations 2.0.8 可用
+# (真实 OCR 冒烟通过),不吃 Windows 上界。paddlepaddle 运行时会导入 setuptools,需显式声明。
 ocr = [
-    "albumentations<2",
+    "albumentations<2; sys_platform == 'win32'",
+    "albumentations>=2,<2.1; sys_platform != 'win32'",
     "paddleocr>=2.7,<3",
-    "paddlepaddle>=2.6,<3",
+    "paddlepaddle>=2.6,<3; sys_platform == 'win32'",
+    "paddlepaddle>=3,<3.4; sys_platform != 'win32'",
     "setuptools>=70",
 ]
-# Windows 开发环境已验证 torch 2.5.x + torchvision 0.20.x 组合可正常导入。
+# torch/torchvision 的上界是 Windows shm.dll 问题的实测结论,用 marker 限定在 win32;
+# 非 win32 下界与 win32 上界刻意互斥(>=2.6 vs <2.6):uv universal 解析只有约束互斥
+# 才会按平台分叉,否则会归一成 2.5.x 又把 Linux 降级;非 win32 上界钉到 Linux 实测组合
+# (torch 2.10.x + torchvision 0.25.x,冒烟全绿),升级须改声明并重跑冒烟。
 # ultralytics>=8.3:YOLO-World 的 YOLOWorld/set_classes 需要;
 # clip(ultralytics 官方 fork)是 set_classes 的文本编码器依赖——不显式声明时
-# ultralytics 会在运行时联网 AutoUpdate 安装,离线环境直接失败,故显式钉进来。
+# ultralytics 会在运行时联网 AutoUpdate 安装,离线环境直接失败,故钉 commit 显式声明。
 yolo = [
-    "torch>=2.5,<2.6",
-    "torchvision>=0.20,<0.21",
+    "torch>=2.5,<2.6; sys_platform == 'win32'",
+    "torch>=2.6,<2.11; sys_platform != 'win32'",
+    "torchvision>=0.20,<0.21; sys_platform == 'win32'",
+    "torchvision>=0.21,<0.26; sys_platform != 'win32'",
     "ultralytics>=8.3",
-    "clip @ git+https://github.com/ultralytics/CLIP.git",
+    "clip @ git+https://github.com/ultralytics/CLIP.git@488e81a6711eea7346872b46ea928b367da8889d",
 ]
 # MCP 服务封装:把识别能力做成 MCP 工具供 AI Agent 调用(stdio)。
 # 钉 2.x:2.0 重构了包布局(MCPServer 取代 FastMCP),与 1.x 不兼容。

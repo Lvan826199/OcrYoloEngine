@@ -5,6 +5,11 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 修复
+- **依赖声明平台化**:torch/torchvision(Windows shm.dll)与 paddlepaddle/albumentations(Windows OneDNN)的版本上界改用 `sys_platform == 'win32'` 限定,非 Windows 平台分叉到各自实测组合(Linux: torch 2.10.x / torchvision 0.25.x / paddlepaddle 3.3.x / albumentations 2.0.x,真实冒烟全绿);`uv sync` 不再把非 Windows 环境强行降级到 Windows 组合。clip git 依赖钉定 commit;`scripts/check.sh` 的 sync 改 `--inexact`,不再删除环境中多装的 OCR/YOLO 栈。新增 5 个声明守门测试(默认 215 全绿)。
+
 ## [0.3.0] - 2026-08-20
 
 ### 新增
