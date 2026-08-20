@@ -107,7 +107,12 @@ def run_recognition(
         if req.conf_threshold is not None
         else ctx.settings.default_conf_threshold
     )
-    infer_ctx = InferContext(conf_threshold=conf, model=req.model, templates=req.templates or [])
+    infer_ctx = InferContext(
+        conf_threshold=conf,
+        model=req.model,
+        templates=req.templates or [],
+        classes=req.classes or [],
+    )
 
     method_results: dict[Method, MethodResult] = {}
     merged: list[Detection] | None = None
@@ -161,7 +166,8 @@ def _run_single_method(
 ) -> MethodResult:
     """跑单个方法:并发提交推理、回映射、组装 MethodResult。供普通循环与 priority 短路共用。"""
     recognizer = ctx.recognizers[method]
-    model_key = req.model if method == "yolo" and req.model else method
+    # 基于注册表的识别器(yolo/yolo_world/...)按模型名加锁,识别器自述能力,不按方法名硬编码。
+    model_key = req.model if recognizer.uses_model_registry and req.model else method
     started = time.perf_counter()
 
     def _infer() -> list[RawDetection]:
@@ -179,7 +185,11 @@ def _run_single_method(
     metrics.record(method, elapsed_ms, ok=True)
     detections = finalize_detections(list(raws), offset=offset, full_w=full_w, full_h=full_h)
 
-    model_version = ctx.registry.spec(req.model).version if method == "yolo" and req.model else None
+    model_version = (
+        ctx.registry.spec(req.model).version
+        if recognizer.uses_model_registry and req.model
+        else None
+    )
     template_versions = (
         _template_versions(ctx, req.templates) if method == "template" and req.templates else None
     )

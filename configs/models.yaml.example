@@ -46,3 +46,11 @@ models:
   #   classes:
   #     0: boss
   #     1: coin
+
+  # 开放词汇检测模型(YOLO-World):传文字提示词(classes)即可检测,无需训练。
+  # 权重不入库,首次使用自动下载(约 25MB);首次 set_classes 需要 CLIP 文本编码器。
+  yolov8s-world:
+    path: yolov8s-worldv2.pt
+    version: v2
+    kind: yolo_world
+    default_classes: [person, car, button, icon]

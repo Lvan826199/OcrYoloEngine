@@ -16,6 +16,22 @@ def test_recognizer_is_abstract():
         Recognizer()
 
 
+def test_infer_context_defaults_empty_classes():
+    ctx = InferContext(conf_threshold=0.25)
+    assert ctx.classes == []
+    ctx2 = InferContext(conf_threshold=0.25, classes=["kart", "person"])
+    assert ctx2.classes == ["kart", "person"]
+
+
+def test_recognizer_defaults_not_model_backed():
+    class Echo(Recognizer):
+        def infer(self, image, ctx):
+            return []
+
+    assert Recognizer.uses_model_registry is False
+    assert Echo().uses_model_registry is False
+
+
 def test_concrete_recognizer_runs():
     class Echo(Recognizer):
         def infer(self, image, ctx):

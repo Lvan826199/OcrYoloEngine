@@ -112,6 +112,8 @@ def compute_cache_key(image_bytes: bytes, req: RecognizeRequest) -> str:
         "methods": list(req.methods),
         "model": req.model,
         "templates": list(req.templates) if req.templates else None,
+        # classes(开放词汇提示词)决定 yolo_world 的输出语义,顺序即类别下标,保序入键。
+        "classes": list(req.classes) if req.classes else None,
         "conf_threshold": req.conf_threshold,
         "roi": req.roi.model_dump() if req.roi is not None else None,
         # merge 影响 merged 输出,纳入键;不同 merge 不复用同一条目,避免串味。

@@ -126,3 +126,47 @@ def test_conf_threshold_gates_matches():
     assert resp_high.method_results["template"].detections == []
     assert resp_low.method_results["template"].detections
     ctx.executor.shutdown()
+
+
+def test_registry_backed_recognizer_gets_classes_and_model_version():
+    """泛化验证:识别器声明 uses_model_registry 后,锁键用模型名、
+    响应回填 spec 版本、InferContext 透传保序 classes——不再依赖方法名硬编码。
+    用最小真实识别器捕获 InferContext(不触发权重加载,注册表只查 spec)。
+    """
+    from ocr_yolo_engine.models.registry import ModelSpec
+    from ocr_yolo_engine.recognizers.base import Recognizer
+
+    captured: list[list[str]] = []
+
+    class CaptureWorld(Recognizer):
+        requires_serial_inference = False
+        uses_model_registry = True
+
+        def infer(self, image, ctx):
+            captured.append(list(ctx.classes))
+            return []
+
+    store = build_template_store()
+    settings = Settings(api_keys=[], allowed_path_roots=[])
+    ctx = AppContext(
+        settings=settings,
+        registry=ModelRegistry(
+            {"world": ModelSpec(name="world", path="w.pt", version="v2", kind="yolo_world")},
+            loader_fn=load_yolo_model,
+            cache_size=1,
+        ),
+        template_store=store,
+        executor=InferenceExecutor(max_workers=2, max_queue=8, timeout_s=5),
+        recognizers={"yolo_world": CaptureWorld()},
+    )
+    img = make_scene_with_patch(SCENE_W, SCENE_H, (30, 40, 12, 12))
+    req = RecognizeRequest(
+        image=ImageInput(base64=scene_b64(img)),
+        methods=["yolo_world"],
+        model="world",
+        classes=["kart", "coin"],
+    )
+    resp = run_recognition(ctx, req)
+    assert captured == [["kart", "coin"]]
+    assert resp.method_results["yolo_world"].model_version == "v2"
+    ctx.executor.shutdown()

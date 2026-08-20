@@ -18,6 +18,8 @@ class _RegistryLike(Protocol):
 
 
 class YoloRecognizer(Recognizer):
+    uses_model_registry = True
+
     def __init__(self, registry: _RegistryLike) -> None:
         self._registry = registry
 
@@ -69,3 +71,13 @@ def load_yolo_model(spec: ModelSpec) -> Any:
         ) from exc
 
     return YOLO(spec.path)
+
+
+def load_model_for_spec(spec: ModelSpec) -> Any:
+    """生产用 loader_fn:按 spec.kind 分发到具体加载器。注入到 ModelRegistry。"""
+    if spec.kind == "yolo_world":
+        # 函数内取模块属性,保证测试可 monkeypatch、且不在顶层引入额外依赖面。
+        from ocr_yolo_engine.recognizers import yolo_world
+
+        return yolo_world.load_yolo_world_model(spec)
+    return load_yolo_model(spec)

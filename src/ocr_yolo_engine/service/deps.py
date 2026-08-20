@@ -11,7 +11,8 @@ from ocr_yolo_engine.models.registry import ModelRegistry
 from ocr_yolo_engine.recognizers.base import Recognizer
 from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
 from ocr_yolo_engine.recognizers.template import TemplateRecognizer
-from ocr_yolo_engine.recognizers.yolo import YoloRecognizer, load_yolo_model
+from ocr_yolo_engine.recognizers.yolo import YoloRecognizer, load_model_for_spec
+from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
 from ocr_yolo_engine.runtime import preload_package_if_available
 from ocr_yolo_engine.schemas import Method
 from ocr_yolo_engine.settings import Settings, get_settings
@@ -36,7 +37,7 @@ def build_context(settings: Settings | None = None) -> AppContext:
     preload_package_if_available("torch")
     registry = ModelRegistry(
         load_model_specs(settings.models_config_path),
-        loader_fn=load_yolo_model,
+        loader_fn=load_model_for_spec,
         cache_size=settings.model_cache_size,
     )
     template_store = TemplateStore(load_template_specs(settings.templates_config_path))
@@ -48,6 +49,7 @@ def build_context(settings: Settings | None = None) -> AppContext:
     recognizers: dict[Method, Recognizer] = {
         "ocr": OcrRecognizer(settings=settings),
         "yolo": YoloRecognizer(registry=registry),
+        "yolo_world": YoloWorldRecognizer(registry=registry),
         "template": TemplateRecognizer(store=template_store),
     }
     cache: ResultCache

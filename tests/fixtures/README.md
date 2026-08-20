@@ -45,6 +45,16 @@
         "tolerance_px": 40,
         "min_confidence": 0.5
       }
+    ],
+    "yolo_world": [
+      {
+        "model": "yolov8s-world",         // 必填:模型名(kind: yolo_world)
+        "classes": ["kart", "person"],    // 必填:推理用的提示词列表(保序,复现时原样传入)
+        "label": "person",                // 必填:期望类别(必须出自 classes)
+        "center": [1107, 295],
+        "tolerance_px": 40,
+        "min_confidence": 0.5
+      }
     ]
   }
 }

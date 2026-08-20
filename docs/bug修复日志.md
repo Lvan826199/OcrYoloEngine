@@ -6,6 +6,23 @@
 
 ---
 
+## 2026-08-20 YOLO-World 开放词汇检测批次（顺带修复）
+
+> 配套计划:`plan/2026-08-18-YOLO-World开放词汇检测批次.md`。本节只记批次内顺带发现并修复的 bug 与「明确不改」项,新功能本身见 `CHANGELOG.md`。
+
+### runtime 跨平台测试在 Linux 上崩于 WindowsPath
+
+- **现象**:Linux 开发机上 `uv run pytest tests/unit/test_runtime.py` 中 `test_prepare_package_dll_directory_prepends_path_once` 失败,报 `NotImplementedError: cannot instantiate 'WindowsPath' on your system`;Windows 机器上全绿,属环境差异性失败。
+- **根因**:该测试用 monkeypatch 把 `os.name` 改为 `"nt"` 模拟 Windows,而 `runtime.prepare_package_dll_directory` 内部用 `pathlib.Path` 拼 DLL 路径;Python 3.12 的 `Path.__new__` 按 `os.name` 动态选平台类,于是在 Linux 上试图实例化 `WindowsPath` 而崩溃。
+- **修法**:`runtime.py` 改用 `os.path.join`/`os.path.isdir` 拼接与判断路径(行为等价),不再受 pathlib 平台类选择影响。
+- **验证**:`tests/unit/test_runtime.py` 4 个用例在 Linux 全绿;逻辑与 Windows 实际行为无差(仍以 `os.name`/`os.add_dll_directory` 为准)。
+
+### 明确不改
+
+- **torch pin 与本机 venv 漂移**:`pyproject.toml` 声明 `torch>=2.5,<2.6`(Windows shm.dll 实测结论),而本 Linux 开发机 venv 实际为 torch 2.10.0 + ultralytics 8.4.60(超前可用)。跨平台差异化 pin 属独立议题,本批次不动 torch 区间;本机严禁裸 `uv sync`(exact 模式会把 torch 降级并清掉运行时安装的 clip),改 pyproject 后用 `uv lock` + `uv pip install` 增量维护。
+
+---
+
 ## 2026-07-24 OCR/YOLO 运行时依赖修复批次
 
 > 配套计划:`plan/2026-07-24-OCR-YOLO运行时依赖修复计划.md`。

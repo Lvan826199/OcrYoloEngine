@@ -17,7 +17,8 @@ from ocr_yolo_engine.concurrency.executor import InferenceExecutor
 from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
 from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
 from ocr_yolo_engine.recognizers.template import TemplateRecognizer
-from ocr_yolo_engine.recognizers.yolo import YoloRecognizer, load_yolo_model
+from ocr_yolo_engine.recognizers.yolo import YoloRecognizer, load_model_for_spec
+from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
 from ocr_yolo_engine.service.app import create_app
 from ocr_yolo_engine.service.deps import AppContext
 from ocr_yolo_engine.settings import Settings
@@ -64,7 +65,7 @@ def build_context(settings: Settings | None = None, result_cache_size: int = 0) 
     # registry 仅用于 /v1/models 列举,不真实加载权重(默认套件不触发 get)。
     registry = ModelRegistry(
         {"game": ModelSpec(name="game", path="game.pt", version="v1", classes={})},
-        loader_fn=load_yolo_model,
+        loader_fn=load_model_for_spec,
         cache_size=1,
     )
     store = build_template_store()
@@ -79,6 +80,7 @@ def build_context(settings: Settings | None = None, result_cache_size: int = 0) 
         recognizers={
             "ocr": OcrRecognizer(settings=settings),
             "yolo": YoloRecognizer(registry=registry),
+            "yolo_world": YoloWorldRecognizer(registry=registry),
             "template": TemplateRecognizer(store=store),
         },
         cache=cache,

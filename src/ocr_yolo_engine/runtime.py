@@ -6,7 +6,6 @@ import importlib
 import importlib.util
 import os
 from collections.abc import Callable
-from pathlib import Path
 from typing import cast
 
 _DLL_DIRECTORY_HANDLES: list[object] = []
@@ -23,12 +22,14 @@ def prepare_package_dll_directory(package: str, subdir: str = "lib") -> None:
     if spec is None or not spec.submodule_search_locations:
         return
 
-    package_dir = Path(next(iter(spec.submodule_search_locations)))
-    dll_dir = package_dir / subdir
-    if not dll_dir.is_dir():
+    # 用 os.path 而非 pathlib:pathlib.Path 实例化时按 os.name 选平台类,
+    # 跨平台测试(monkeypatch os.name="nt")在 Linux 会因 WindowsPath 不可实例化而崩。
+    package_dir = next(iter(spec.submodule_search_locations))
+    dll_dir = os.path.join(package_dir, subdir)
+    if not os.path.isdir(dll_dir):
         return
 
-    raw_dll_path = str(dll_dir)
+    raw_dll_path = dll_dir
     normalized = os.path.normcase(os.path.realpath(raw_dll_path))
     if normalized in _PREPARED_DLL_PATHS:
         return

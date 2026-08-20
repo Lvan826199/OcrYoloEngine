@@ -8,6 +8,7 @@
 ## [未发布]
 
 ### 新增
+- **YOLO-World 开放词汇检测（第四种识别方式 `yolo_world`）**：传一组文字提示词（`classes`，如 `["red button", "health bar"]`）即可零训练检测，消掉「先标注再训练」的使用门槛。新增 `POST /v1/detect/open` 单方式接口；`/v1/recognize` 与 `/v1/recognize/upload` 支持 `methods` 含 `yolo_world` + `classes` 参数；`configs/models.yaml` 支持 `kind: yolo_world` 与 `default_classes` 登记（示例自带 `yolov8s-world`，权重首次使用自动下载）。提示词保序（下标即类别下标），结果缓存键纳入 `classes`，同图不同提示词互不串扰；开放词汇模型经模型锁串行推理，`set_classes` 与 `predict` 同锁执行并做同提示词 memo（CPU 实测省 ~200ms/次），并发不同提示词不串 label（ADR 0007，冒烟含专门守护用例）。`yolo` extra 抬升 `ultralytics>=8.3` 并显式声明 CLIP 文本编码器依赖（避免运行时联网 AutoUpdate）。新增默认测试 21 个（192 全绿）、真实冒烟 2 个（共 10 个）。
 - **AI 助手规则单源化**：`CLAUDE.md` 作为唯一规则源，`AGENTS.md` 只作为 Codex 入口引用 `CLAUDE.md`，不再复制规则正文，避免两份规范漂移；新增可复用 skill `skills/agent-rules-single-source`，便于在其他仓库落地同一规范。
 - **自定义 YOLO 模型训练端到端教程**：`training/README.md` 重写为完整教程（采集 → 标注 → 组织数据集 → 训练 → 看懂结果 → 上线服务 → 迭代）；新增 `training/make_demo_dataset.py` 零标注合成数据集生成器（5 分钟 demo 通道）。CPU 实测全流程：40 轮训练 2.2 分钟、mAP50 两类均 0.995、自训模型经服务 `/v1/detect` 检出目标坐标偏差 <0.005。`train.py` 修复无 GPU 机器默认参数必崩的问题（默认自动选设备），训练完打印权重路径与上线三步提示。教程补充了 **AI 辅助标注优先** 的建议、`X-AnyLabeling` / `labelImg` 选型与 `predefined_classes.txt` 兼容说明；同时保留「预标注自举」流程：用第一版模型批量预标注（`yolo predict save_txt`），人工只修不画，实测预标坐标与真值偏差 <0.003。
 - **`X-Request-ID` 响应头**：所有响应（成功与错误）都带该头，与 body 的 `request_id` 一致，便于调用方/网关做日志关联。

@@ -1,4 +1,41 @@
+import pytest
+
 from ocr_yolo_engine.config_loader import load_model_specs, load_template_specs
+
+
+def test_load_model_specs_reads_kind_and_default_classes(tmp_path):
+    p = tmp_path / "models.yaml"
+    p.write_text(
+        "models:\n"
+        "  world:\n"
+        "    path: yolov8s-worldv2.pt\n"
+        "    version: v2\n"
+        "    kind: yolo_world\n"
+        "    default_classes: [person, health bar, coin]\n",
+        encoding="utf-8",
+    )
+    specs = load_model_specs(str(p))
+    assert specs["world"].kind == "yolo_world"
+    assert specs["world"].default_classes == ["person", "health bar", "coin"]
+
+
+def test_load_model_specs_defaults_kind_to_yolo(tmp_path):
+    """旧配置(无 kind/default_classes)零改动兼容。"""
+    p = tmp_path / "models.yaml"
+    p.write_text("models:\n  old:\n    path: old.pt\n    version: v1\n", encoding="utf-8")
+    specs = load_model_specs(str(p))
+    assert specs["old"].kind == "yolo"
+    assert specs["old"].default_classes == []
+
+
+def test_load_model_specs_rejects_unknown_kind(tmp_path):
+    p = tmp_path / "models.yaml"
+    p.write_text(
+        "models:\n  bad:\n    path: bad.pt\n    version: v1\n    kind: onnx\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="kind"):
+        load_model_specs(str(p))
 
 
 def test_load_model_specs(tmp_path):

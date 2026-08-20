@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import cast, get_args
 
 import yaml
 
-from ocr_yolo_engine.models.registry import ModelSpec
+from ocr_yolo_engine.models.registry import ModelKind, ModelSpec
 from ocr_yolo_engine.templates.store import TemplateSpec
 
 logger = logging.getLogger(__name__)
@@ -37,11 +38,18 @@ def load_model_specs(path: str) -> dict[str, ModelSpec]:
         data = yaml.safe_load(fh) or {}
     out: dict[str, ModelSpec] = {}
     for name, cfg in (data.get("models") or {}).items():
+        kind = str(cfg.get("kind", "yolo"))
+        if kind not in get_args(ModelKind):
+            raise ValueError(
+                f"模型 {name} 的 kind 非法: {kind!r},可选 {'/'.join(get_args(ModelKind))}"
+            )
         out[name] = ModelSpec(
             name=name,
             path=cfg["path"],
             version=str(cfg.get("version", "unknown")),
             classes={int(k): str(v) for k, v in (cfg.get("classes") or {}).items()},
+            kind=cast(ModelKind, kind),
+            default_classes=[str(c) for c in (cfg.get("default_classes") or [])],
         )
     return out
 

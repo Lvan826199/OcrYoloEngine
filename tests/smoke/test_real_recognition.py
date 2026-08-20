@@ -285,3 +285,123 @@ def test_template_real_http_e2e():
     cx, cy = dets[0]["center"]
     assert abs(cx - PATCH_CENTER[0]) <= 3
     assert abs(cy - PATCH_CENTER[1]) <= 3
+
+
+def test_yolo_world_game_race_real():
+    """真实 yolov8s-worldv2 开放词汇检测:传文字提示词,应检出 person,位置带容差。"""
+    pytest.importorskip("ultralytics")
+
+    from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
+    from ocr_yolo_engine.recognizers.yolo import load_model_for_spec
+    from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
+
+    img, expected = _game_fixture("game_race")
+    want = expected["expectations"]["yolo_world"][0]
+    registry = ModelRegistry(
+        {
+            want["model"]: ModelSpec(
+                name=want["model"],
+                path="yolov8s-worldv2.pt",
+                version="v2",
+                kind="yolo_world",
+            )
+        },
+        loader_fn=load_model_for_spec,
+        cache_size=1,
+    )
+    rec = YoloWorldRecognizer(registry=registry)
+    try:
+        out = rec.infer(
+            img,
+            InferContext(conf_threshold=0.25, model=want["model"], classes=want["classes"]),
+        )
+    except Exception as exc:  # noqa: BLE001 - 权重/CLIP 下载失败时优雅跳过
+        pytest.skip(f"无法获取 {want['model']} 权重或 CLIP 编码器:{exc}")
+
+    hits = [d for d in out if d.label == want["label"] and d.confidence >= want["min_confidence"]]
+    assert hits, f"应检出 {want['label']},实际:{[(d.label, d.confidence) for d in out]}"
+    # label 必须出自传入的提示词(而非 COCO 类别表)。
+    assert all(d.label in want["classes"] for d in out)
+    tol = want["tolerance_px"]
+    best = max(hits, key=lambda d: d.confidence)
+    cx = (best.bbox[0] + best.bbox[2]) / 2
+    cy = (best.bbox[1] + best.bbox[3]) / 2
+    assert abs(cx - want["center"][0]) <= tol
+    assert abs(cy - want["center"][1]) <= tol
+
+
+def test_yolo_world_concurrent_prompts_real():
+    """并发不同提示词打同一模型:经执行器模型锁串行,结果不得串味(ADR 0007 守护)。
+
+    线程 A 找 person(图中确实有),线程 B 找 zebra(图中没有);若 set_classes 与
+    predict 不在同一把锁内,A 会在 B 的词表下推理而丢失 person。
+    """
+    pytest.importorskip("ultralytics")
+
+    import base64
+    from concurrent.futures import ThreadPoolExecutor
+
+    import cv2
+
+    from ocr_yolo_engine.concurrency.executor import InferenceExecutor
+    from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
+    from ocr_yolo_engine.pipeline_runner import run_recognition
+    from ocr_yolo_engine.recognizers.yolo import load_model_for_spec
+    from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
+    from ocr_yolo_engine.schemas import ImageInput, RecognizeRequest
+    from ocr_yolo_engine.service.deps import AppContext
+    from ocr_yolo_engine.settings import Settings
+    from tests.conftest import build_template_store
+
+    img, expected = _game_fixture("game_race")
+    want = expected["expectations"]["yolo_world"][0]
+    registry = ModelRegistry(
+        {
+            "world": ModelSpec(
+                name="world", path="yolov8s-worldv2.pt", version="v2", kind="yolo_world"
+            )
+        },
+        loader_fn=load_model_for_spec,
+        cache_size=1,
+    )
+    store = build_template_store()
+    settings = Settings(api_keys=[], allowed_path_roots=[])
+    ctx = AppContext(
+        settings=settings,
+        registry=registry,
+        template_store=store,
+        executor=InferenceExecutor(max_workers=2, max_queue=8, timeout_s=120),
+        recognizers={"yolo_world": YoloWorldRecognizer(registry=registry)},
+    )
+    ok, buf = cv2.imencode(".jpg", img)
+    assert ok
+    b64 = base64.b64encode(buf.tobytes()).decode()
+
+    def _ask(classes: list[str]):
+        req = RecognizeRequest(
+            image=ImageInput(base64=b64), methods=["yolo_world"], model="world", classes=classes
+        )
+        return run_recognition(ctx, req).method_results["yolo_world"].detections
+
+    try:
+        # 预热一次(触发权重与 CLIP 下载),失败则跳过。
+        _ask(["person"])
+    except Exception as exc:  # noqa: BLE001 - 权重/CLIP 下载失败时优雅跳过
+        ctx.executor.shutdown()
+        pytest.skip(f"无法获取 yolov8s-worldv2 权重或 CLIP 编码器:{exc}")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for _ in range(3):
+            fa = pool.submit(_ask, ["person"])
+            fb = pool.submit(_ask, ["zebra"])
+            person_dets, zebra_dets = fa.result(), fb.result()
+            hits = [
+                d
+                for d in person_dets
+                if d.label == "person" and d.confidence >= want["min_confidence"]
+            ]
+            assert hits, "并发下线程 A 每轮都应检出 person(串味会丢失)"
+            assert all(
+                d.label == "zebra" for d in zebra_dets
+            ), "线程 B 的 label 只能来自自己的提示词"
+    ctx.executor.shutdown()

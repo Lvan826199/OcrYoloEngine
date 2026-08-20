@@ -20,6 +20,7 @@ from ocr_yolo_engine.schemas import (
     ImageInput,
     MatchRequest,
     Method,
+    OpenDetectRequest,
     RecognizeRequest,
     RecognizeResponse,
 )
@@ -106,6 +107,23 @@ def detect(request: Request, body: DetectRequest, response: Response) -> Recogni
 
 
 @router.post(
+    "/v1/detect/open",
+    response_model=RecognizeResponse,
+    dependencies=_AUTH,
+    tags=["识别"],
+    summary="开放词汇检测（YOLO-World）",
+    description="传入截图和一组文字提示词（`classes`），无需训练即可检测你描述的目标，"
+    "返回每个目标的类别、坐标和置信度。"
+    '\n\n提示词用英文效果最好，如 `["red button", "health bar"]`；'
+    "提示词顺序即类别下标，同图不同提示词的结果互不干扰（缓存自动区分）。"
+    "\n\n需要在 `configs/models.yaml` 里登记 `kind: yolo_world` 的模型"
+    "（示例配置自带 `yolov8s-world`，首次使用自动下载权重）。",
+)
+def detect_open(request: Request, body: OpenDetectRequest, response: Response) -> RecognizeResponse:
+    return _run(request, body.to_recognize_request(), response)
+
+
+@router.post(
     "/v1/match",
     response_model=RecognizeResponse,
     dependencies=_AUTH,
@@ -150,10 +168,13 @@ async def recognize_upload(
     request: Request,
     response: Response,
     file: UploadFile = File(description="要识别的图片文件"),
-    methods: str = Form(description="识别方式，逗号分隔：ocr / yolo / template"),
-    model: str | None = Form(default=None, description="YOLO 模型名（用 yolo 时必填）"),
+    methods: str = Form(description="识别方式，逗号分隔：ocr / yolo / yolo_world / template"),
+    model: str | None = Form(default=None, description="模型名（用 yolo / yolo_world 时必填）"),
     templates: str | None = Form(
         default=None, description="模板名，逗号分隔（用 template 时必填）"
+    ),
+    classes: str | None = Form(
+        default=None, description="开放词汇提示词，逗号分隔（仅 yolo_world 用，保序）"
     ),
     conf_threshold: float | None = Form(
         default=None, description="置信度门槛 0~1（可选，不填用默认值）"
@@ -173,12 +194,14 @@ async def recognize_upload(
     b64 = base64.b64encode(data).decode()
     method_list = cast(list[Method], [m.strip() for m in methods.split(",") if m.strip()])
     template_list = [t.strip() for t in templates.split(",") if t.strip()] if templates else None
+    class_list = [c.strip() for c in classes.split(",") if c.strip()] if classes else None
     try:
         req = RecognizeRequest(
             image=ImageInput(base64=b64),
             methods=method_list,
             model=model,
             templates=template_list,
+            classes=class_list,
             conf_threshold=conf_threshold,
             roi=_parse_upload_roi(roi),
             debug=debug,

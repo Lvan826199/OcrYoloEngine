@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-Method = Literal["ocr", "yolo", "template"]
+Method = Literal["ocr", "yolo", "yolo_world", "template"]
 
 
 class ImageInput(BaseModel):
@@ -37,11 +37,16 @@ class RecognizeRequest(BaseModel):
 
     image: ImageInput = Field(description="要识别的图片")
     methods: list[Method] = Field(
-        min_length=1, description='识别方式列表，可选 "ocr"、"yolo"、"template"'
+        min_length=1, description='识别方式列表，可选 "ocr"、"yolo"、"yolo_world"、"template"'
     )
-    model: str | None = Field(default=None, description="YOLO 模型名（用 yolo 时必填）")
+    model: str | None = Field(default=None, description="模型名（用 yolo / yolo_world 时必填）")
     templates: list[str] | None = Field(
         default=None, description="模板名列表（用 template 时必填）"
+    )
+    classes: list[str] | None = Field(
+        default=None,
+        description="开放词汇提示词列表（仅 yolo_world 用；不传则用模型登记的默认提示词），"
+        "顺序即类别下标，缓存与结果都区分顺序",
     )
     conf_threshold: float | None = Field(
         default=None, ge=0.0, le=1.0, description="置信度门槛 0~1，只返回高于此值的结果"
@@ -61,8 +66,12 @@ class RecognizeRequest(BaseModel):
     def _method_requirements(self) -> RecognizeRequest:
         if "yolo" in self.methods and not self.model:
             raise ValueError("methods 含 yolo 时必须提供 model")
+        if "yolo_world" in self.methods and not self.model:
+            raise ValueError("methods 含 yolo_world 时必须提供 model")
         if "template" in self.methods and not self.templates:
             raise ValueError("methods 含 template 时必须提供 templates")
+        if self.classes is not None and "yolo_world" not in self.methods:
+            raise ValueError("classes 仅在 methods 含 yolo_world 时有效")
         return self
 
 
@@ -83,6 +92,35 @@ class DetectRequest(BaseModel):
             image=self.image,
             methods=["yolo"],
             model=self.model,
+            conf_threshold=self.conf_threshold,
+            roi=self.roi,
+            debug=self.debug,
+            cache=self.cache,
+        )
+
+
+class OpenDetectRequest(BaseModel):
+    """单方式开放词汇检测请求:传文字提示词即可检测,无需训练;路由内部固定为 yolo_world。"""
+
+    image: ImageInput = Field(description="要识别的图片")
+    model: str = Field(min_length=1, description="YOLO-World 模型名(configs/models.yaml 登记)")
+    classes: list[str] = Field(
+        min_length=1,
+        description='要找什么,用文字描述,如 ["red button", "health bar"];顺序即类别下标',
+    )
+    conf_threshold: float | None = Field(default=None, ge=0.0, le=1.0, description="置信度门槛 0~1")
+    roi: ROI | None = Field(default=None, description="只识别图片中的这个区域")
+    debug: bool = Field(default=False, description="设为 true 时额外返回标注图")
+    cache: Literal["auto", "refresh", "off"] = Field(
+        default="auto", description="缓存行为：auto/refresh/off"
+    )
+
+    def to_recognize_request(self) -> RecognizeRequest:
+        return RecognizeRequest(
+            image=self.image,
+            methods=["yolo_world"],
+            model=self.model,
+            classes=self.classes,
             conf_threshold=self.conf_threshold,
             roi=self.roi,
             debug=self.debug,

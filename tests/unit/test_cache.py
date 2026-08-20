@@ -163,3 +163,53 @@ def test_cache_key_keeps_order_sensitive_params():
     assert compute_cache_key(raw, req_template_first) != compute_cache_key(
         raw, req_template_order_changed
     )
+
+
+def test_cache_key_differs_by_class_prompts():
+    """同图同模型不同提示词必须不同键,否则开放词汇结果串缓存。"""
+    img = np.full((20, 20, 3), 128, dtype=np.uint8)
+    raw = _png_bytes(img)
+    b64 = _b64_of(img)
+    k_kart = compute_cache_key(
+        raw,
+        RecognizeRequest(
+            image=ImageInput(base64=b64), methods=["yolo_world"], model="world", classes=["kart"]
+        ),
+    )
+    k_person = compute_cache_key(
+        raw,
+        RecognizeRequest(
+            image=ImageInput(base64=b64), methods=["yolo_world"], model="world", classes=["person"]
+        ),
+    )
+    k_none = compute_cache_key(
+        raw,
+        RecognizeRequest(image=ImageInput(base64=b64), methods=["yolo_world"], model="world"),
+    )
+    assert len({k_kart, k_person, k_none}) == 3
+
+
+def test_cache_key_preserves_class_order():
+    """提示词顺序决定类别下标映射,缓存键必须区分顺序。"""
+    img = np.full((20, 20, 3), 128, dtype=np.uint8)
+    raw = _png_bytes(img)
+    b64 = _b64_of(img)
+    k_ab = compute_cache_key(
+        raw,
+        RecognizeRequest(
+            image=ImageInput(base64=b64),
+            methods=["yolo_world"],
+            model="world",
+            classes=["a", "b"],
+        ),
+    )
+    k_ba = compute_cache_key(
+        raw,
+        RecognizeRequest(
+            image=ImageInput(base64=b64),
+            methods=["yolo_world"],
+            model="world",
+            classes=["b", "a"],
+        ),
+    )
+    assert k_ab != k_ba

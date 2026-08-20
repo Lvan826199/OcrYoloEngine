@@ -575,3 +575,43 @@ def test_metrics_endpoint_after_match(client, scene_with_target_b64):
     assert "oye_requests_total" in body
     assert 'method="template"' in body
     assert "oye_inference_seconds_count" in body
+
+
+def test_detect_open_requires_classes(client, scene_with_target_b64):
+    """开放词汇检测缺 classes:422 + VALIDATION_ERROR。"""
+    r = client.post(
+        "/v1/detect/open",
+        json={"image": {"base64": scene_with_target_b64}, "model": "world"},
+    )
+    assert r.status_code == 422
+    body = r.json()
+    assert body["error_code"] == "VALIDATION_ERROR"
+    assert body["request_id"] == r.headers["X-Request-ID"]
+
+
+def test_detect_open_unknown_model_returns_404(client, scene_with_target_b64):
+    """未登记模型:进入模型查找返回 404,真实轻量不触发权重加载。"""
+    r = client.post(
+        "/v1/detect/open",
+        json={
+            "image": {"base64": scene_with_target_b64},
+            "model": "missing",
+            "classes": ["kart", "person"],
+        },
+    )
+    assert r.status_code == 404
+    assert r.json()["error_code"] == "MODEL_NOT_FOUND"
+
+
+def test_upload_accepts_classes_form_field(client, scene_with_target_b64):
+    """upload 表单支持 classes(逗号分隔):解析通过后进入模型查找(404 而非 422)。"""
+    import base64 as _b64
+
+    raw = _b64.b64decode(scene_with_target_b64)
+    r = client.post(
+        "/v1/recognize/upload",
+        files={"file": ("scene.png", raw, "image/png")},
+        data={"methods": "yolo_world", "model": "missing", "classes": "kart, person"},
+    )
+    assert r.status_code == 404
+    assert r.json()["error_code"] == "MODEL_NOT_FOUND"

@@ -35,6 +35,47 @@ def test_recognize_request_template_requires_templates():
     assert req.templates == ["settings_icon"]
 
 
+def test_recognize_request_yolo_world_requires_model():
+    with pytest.raises(ValidationError):
+        RecognizeRequest(image=ImageInput(base64="x"), methods=["yolo_world"])
+    req = RecognizeRequest(image=ImageInput(base64="x"), methods=["yolo_world"], model="world")
+    assert req.model == "world"
+
+
+def test_recognize_request_accepts_class_prompts_in_order():
+    req = RecognizeRequest(
+        image=ImageInput(base64="x"),
+        methods=["yolo_world"],
+        model="world",
+        classes=["red button", "health bar", "coin"],
+    )
+    assert req.classes == ["red button", "health bar", "coin"]
+
+
+def test_recognize_request_rejects_classes_for_closed_vocab_yolo():
+    with pytest.raises(ValidationError):
+        RecognizeRequest(
+            image=ImageInput(base64="x"),
+            methods=["yolo"],
+            model="game_a",
+            classes=["person"],
+        )
+
+
+def test_detection_source_accepts_yolo_world():
+    d = Detection(
+        source="yolo_world",
+        label="red button",
+        text=None,
+        confidence=0.8,
+        bbox=[1, 2, 3, 4],
+        center=[2, 3],
+        bbox_norm=[0.1, 0.2, 0.3, 0.4],
+        center_norm=[0.2, 0.3],
+    )
+    assert d.model_dump()["source"] == "yolo_world"
+
+
 def test_roi_validation():
     ROI(x=0, y=0, w=10, h=10)
     with pytest.raises(ValidationError):

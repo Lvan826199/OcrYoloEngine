@@ -6,9 +6,12 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
+
+# 模型种类:决定注册表用哪种方式加载权重(封闭词汇 YOLO / 开放词汇 YOLO-World)。
+ModelKind = Literal["yolo", "yolo_world"]
 
 
 @dataclass
@@ -17,6 +20,9 @@ class ModelSpec:
     path: str
     version: str
     classes: dict[int, str] = field(default_factory=dict)
+    kind: ModelKind = "yolo"
+    # 开放词汇默认提示词(仅 kind=yolo_world 用),请求未传 classes 时的回退,保序。
+    default_classes: list[str] = field(default_factory=list)
 
 
 class ModelRegistry:

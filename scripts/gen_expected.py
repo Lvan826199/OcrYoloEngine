@@ -22,7 +22,7 @@ import cv2
 from ocr_yolo_engine.recognizers.base import InferContext
 
 # 草稿默认容差(像素),与 fixtures README 的起步值一致;入库前人工审定。
-DEFAULT_TOL = {"template": 3, "ocr": 15, "yolo": 40}
+DEFAULT_TOL = {"template": 3, "ocr": 15, "yolo": 40, "yolo_world": 40}
 
 
 def _center(bbox: list[float]) -> list[float]:
@@ -69,6 +69,33 @@ def gen_yolo(scene_bgr, model: str) -> list[dict]:  # type: ignore[no-untyped-de
     ]
 
 
+def gen_yolo_world(scene_bgr, model: str, classes: list[str]) -> list[dict]:  # type: ignore[no-untyped-def]
+    from ocr_yolo_engine.config_loader import load_model_specs
+    from ocr_yolo_engine.models.registry import ModelRegistry
+    from ocr_yolo_engine.recognizers.yolo import load_model_for_spec
+    from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
+    from ocr_yolo_engine.settings import get_settings
+
+    specs = load_model_specs(get_settings().models_config_path)
+    if model not in specs:
+        sys.exit(f"模型 {model} 未在 configs/models.yaml(.example) 登记")
+    registry = ModelRegistry(specs, loader_fn=load_model_for_spec, cache_size=1)
+    out = YoloWorldRecognizer(registry=registry).infer(
+        scene_bgr, InferContext(conf_threshold=0.25, model=model, classes=classes)
+    )
+    return [
+        {
+            "model": model,
+            "classes": classes,
+            "label": d.label,
+            "center": _center(d.bbox),
+            "tolerance_px": DEFAULT_TOL["yolo_world"],
+            "min_confidence": round(d.confidence, 2),
+        }
+        for d in out
+    ]
+
+
 def gen_template(scene_bgr, crop: tuple[int, int, int, int], name: str) -> list[dict]:  # type: ignore[no-untyped-def]
     from ocr_yolo_engine.preprocessing.pipeline import to_rgb
     from ocr_yolo_engine.recognizers.template import TemplateRecognizer
@@ -105,6 +132,12 @@ def main() -> int:
     parser.add_argument(
         "--yolo", metavar="MODEL", help="生成 YOLO 期望(需 ultralytics 与已登记模型)"
     )
+    parser.add_argument(
+        "--yolo-world", metavar="MODEL", help="生成 YOLO-World 期望(配合 --classes)"
+    )
+    parser.add_argument(
+        "--classes", metavar="A,B,C", help="开放词汇提示词,逗号分隔(配合 --yolo-world,保序)"
+    )
     parser.add_argument("--template-crop", metavar="X,Y,W,H", help="从场景裁模板并生成模板期望")
     parser.add_argument("--template-name", default="patch", help="模板名(配合 --template-crop)")
     args = parser.parse_args()
@@ -124,8 +157,15 @@ def main() -> int:
         expectations["ocr"] = gen_ocr(scene_bgr)
     if args.yolo:
         expectations["yolo"] = gen_yolo(scene_bgr, args.yolo)
+    if args.yolo_world:
+        class_list = [c.strip() for c in (args.classes or "").split(",") if c.strip()]
+        if not class_list:
+            sys.exit("--yolo-world 需要配合 --classes A,B,C 提供提示词")
+        expectations["yolo_world"] = gen_yolo_world(scene_bgr, args.yolo_world, class_list)
     if not expectations:
-        parser.error("至少指定一种期望:--ocr / --yolo MODEL / --template-crop X,Y,W,H")
+        parser.error(
+            "至少指定一种期望:--ocr / --yolo MODEL / --yolo-world MODEL / --template-crop X,Y,W,H"
+        )
 
     draft = {
         "scene": os.path.basename(args.scene),

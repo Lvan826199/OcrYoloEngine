@@ -28,6 +28,8 @@ class InferContext:
     conf_threshold: float
     model: str | None = None
     templates: list[str] = field(default_factory=list)
+    # 开放词汇提示词(仅 yolo_world 用),保序:下标即类别下标。
+    classes: list[str] = field(default_factory=list)
 
 
 class Recognizer(ABC):
@@ -36,6 +38,10 @@ class Recognizer(ABC):
     # 推理是否需要按 model_key 串行:底层引擎非线程安全(PaddleOCR/YOLO)时为 True;
     # 纯函数式计算(如 OpenCV 模板匹配)可置 False,由执行器跳过模型锁以提升吞吐。
     requires_serial_inference: bool = True
+
+    # 是否从模型注册表按 ctx.model 取模型:执行器锁键与响应 model_version 回填据此判断,
+    # 上层不再对方法名做硬编码分支。
+    uses_model_registry: bool = False
 
     @abstractmethod
     def infer(self, image: np.ndarray, ctx: InferContext) -> list[RawDetection]:
