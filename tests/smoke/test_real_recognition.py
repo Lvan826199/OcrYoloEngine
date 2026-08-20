@@ -401,7 +401,6 @@ def test_yolo_world_concurrent_prompts_real():
                 if d.label == "person" and d.confidence >= want["min_confidence"]
             ]
             assert hits, "并发下线程 A 每轮都应检出 person(串味会丢失)"
-            assert all(
-                d.label == "zebra" for d in zebra_dets
-            ), "线程 B 的 label 只能来自自己的提示词"
+            zebra_labels_ok = all(d.label == "zebra" for d in zebra_dets)
+            assert zebra_labels_ok, "线程 B 的 label 只能来自自己的提示词"
     ctx.executor.shutdown()
