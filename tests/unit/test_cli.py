@@ -44,3 +44,49 @@ def test_find_free_port_skips_occupied_port():
         got = _find_free_port("127.0.0.1", occupied, max_tries=5)
         assert got is not None
         assert got != occupied
+
+
+def test_parser_accepts_mcp_subcommand_with_allow_root():
+    args = build_parser().parse_args(["mcp", "--allow-root", "/a", "--allow-root", "/b"])
+    assert args.command == "mcp"
+    assert args.allow_root == ["/a", "/b"]
+
+
+def test_parser_mcp_allow_root_defaults_empty():
+    args = build_parser().parse_args(["mcp"])
+    assert args.command == "mcp"
+    assert args.allow_root == []
+
+
+def test_mcp_command_never_writes_to_stdout_and_shuts_down_executor(monkeypatch, capsys):
+    """stdout 是 MCP 协议通道:构建与退出全程不得有任何 stdout 输出;
+    退出时必须关停推理线程池(生命周期编排测试,run 本身以立即返回替代真实阻塞)。
+    """
+    from ocr_yolo_engine import cli
+
+    shutdown_calls: list[str] = []
+    run_calls: list[str] = []
+
+    class _FakeServer:
+        def run(self, transport: str = "stdio") -> None:
+            run_calls.append(transport)
+
+    def fake_build_server(ctx):
+        # 挂住真实 ctx 的 shutdown 以断言其被调用。
+        real_shutdown = ctx.executor.shutdown
+
+        def tracked() -> None:
+            shutdown_calls.append("shutdown")
+            real_shutdown()
+
+        ctx.executor.shutdown = tracked  # type: ignore[method-assign]
+        return _FakeServer()
+
+    monkeypatch.setattr("ocr_yolo_engine.mcp_server.server.build_server", fake_build_server)
+
+    rc = cli.main(["mcp", "--allow-root", "/tmp"])
+
+    assert rc == 0
+    assert run_calls == ["stdio"]
+    assert shutdown_calls == ["shutdown"]
+    assert capsys.readouterr().out == ""

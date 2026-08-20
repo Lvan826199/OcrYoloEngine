@@ -17,10 +17,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     infer = sub.add_parser("infer", help="本地单图推理")
     infer.add_argument("image", help="本地图片路径")
-    infer.add_argument("--methods", default="ocr", help="逗号分隔:ocr,yolo,template")
+    infer.add_argument("--methods", default="ocr", help="逗号分隔:ocr,yolo,yolo_world,template")
     infer.add_argument("--model", default=None)
     infer.add_argument("--templates", default=None, help="逗号分隔模板名")
     infer.add_argument("--conf", type=float, default=None)
+
+    mcp = sub.add_parser("mcp", help="以 MCP stdio 服务运行(供 AI Agent 调用)")
+    mcp.add_argument(
+        "--allow-root",
+        action="append",
+        default=[],
+        dest="allow_root",
+        help="允许 image_path 读取的目录白名单,可重复;不配置则拒绝一切路径(只能传 base64)",
+    )
     return parser
 
 
@@ -84,12 +93,40 @@ def _cmd_infer(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    """MCP stdio 服务:stdout 是协议通道,本函数内严禁 print,提示一律走 stderr。"""
+    import os
+
+    from ocr_yolo_engine.mcp_server.server import build_server
+    from ocr_yolo_engine.observability.logging import setup_logging
+    from ocr_yolo_engine.service.deps import build_context
+    from ocr_yolo_engine.settings import Settings
+
+    setup_logging()  # StreamHandler 默认输出 stderr,不污染 stdio 协议帧
+    roots = [os.path.realpath(r) for r in args.allow_root]
+    if not roots:
+        print(
+            "提示:未配置 --allow-root,image_path 将拒绝一切路径(仅 image_base64 可用)",
+            file=sys.stderr,
+        )
+    ctx = build_context(Settings(allowed_path_roots=roots))
+    server = build_server(ctx)
+    try:
+        server.run(transport="stdio")
+    finally:
+        # 客户端断开即退,不留孤儿推理线程(对齐 serve 的 lifespan 与 infer 的收尾)。
+        ctx.executor.shutdown()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv if argv is not None else sys.argv[1:])
     if args.command == "serve":
         return _cmd_serve(args)
     if args.command == "infer":
         return _cmd_infer(args)
+    if args.command == "mcp":
+        return _cmd_mcp(args)
     return 1
 
 

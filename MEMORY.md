@@ -17,4 +17,5 @@
 - 修复/优化批次严格按 CLAUDE.md「Bug 修复策略」执行：计划入 `plan/`，日志记 `docs/bug修复日志.md`（倒序追加）。
 - 「有意不改」的已知决策（如 `/ready` 语义、同步路由双线程占用）记录在 `docs/bug修复日志.md`，勿当新发现重复评估。
 - `tests/fixtures/*.expected.json` 期望值必须出自真实运行，用 `scripts/gen_expected.py` 生成草稿后人工审定容差。
+- MCP stdio 纪律:`ocr-yolo mcp` 进程内 stdout 是协议通道,严禁 print(日志走 stderr);mcp SDK 钉 2.x(MCPServer,与 1.x FastMCP 不兼容)。
 - 游戏 UI 模板匹配的使用经验：模板紧贴图标裁剪、少含背景；深色/低对比模板把 threshold 提到 0.95+（详见使用文档 9.3）。

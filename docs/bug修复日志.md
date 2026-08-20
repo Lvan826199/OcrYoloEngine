@@ -19,6 +19,7 @@
 
 ### 明确不改
 
+- **Docker 镜像不带 mcp extra**:MCP 是 stdio 模式(Agent 在本机拉起子进程),容器跑的是 HTTP 服务,装了也用不上,徒增体积;`docs/部署文档.md` 已注明。若将来 MCP 支持网络传输再评估。
 - **torch pin 与本机 venv 漂移**:`pyproject.toml` 声明 `torch>=2.5,<2.6`(Windows shm.dll 实测结论),而本 Linux 开发机 venv 实际为 torch 2.10.0 + ultralytics 8.4.60(超前可用)。跨平台差异化 pin 属独立议题,本批次不动 torch 区间;本机严禁裸 `uv sync`(exact 模式会把 torch 降级并清掉运行时安装的 clip),改 pyproject 后用 `uv lock` + `uv pip install` 增量维护。
 
 ---
