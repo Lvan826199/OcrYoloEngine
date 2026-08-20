@@ -23,7 +23,7 @@ https://github.com/othneildrew/Best-README-Template
 <!-- 徽章（占位，待 CI / License 等就绪后替换为真实徽章） -->
 
 ![语言](https://img.shields.io/badge/language-Python-blue)
-![版本](https://img.shields.io/badge/version-0.2.1-blue)
+![版本](https://img.shields.io/badge/version-0.3.0-blue)
 ![状态](https://img.shields.io/badge/status-Ready-brightgreen)
 ![许可证](https://img.shields.io/badge/license-MIT-green)
 
@@ -67,7 +67,7 @@ https://github.com/othneildrew/Best-README-Template
 
 四种方式用**同一套接口、返回同一种格式**的结果——坐标、文字、把握程度,拿来就能用。
 
-> ℹ️ 当前版本 **v0.2.1**:网页接口 + 四种识别(含 YOLO-World 开放词汇零训练检测) + 结果缓存 + 多方式合并 + 调试标注图 + 监控指标,默认 209 个测试全绿(1 个 Windows 专属用例在 Linux 跳过)，另有 10 个真实模型冒烟测试。模板匹配开箱即用(自带示例),YOLO 自带通用模型 `yolov8n`;要用自己的模型/模板时从 `configs/*.yaml.example` 复制一份再改。详见 [开发文档](#开发文档)。
+> ℹ️ 当前版本 **v0.3.0**:网页接口 + 四种识别(含 YOLO-World 开放词汇零训练检测) + 结果缓存 + 多方式合并 + 调试标注图 + 监控指标,默认 209 个测试全绿(1 个 Windows 专属用例在 Linux 跳过)，另有 10 个真实模型冒烟测试。模板匹配开箱即用(自带示例),YOLO 自带通用模型 `yolov8n`;要用自己的模型/模板时从 `configs/*.yaml.example` 复制一份再改。详见 [开发文档](#开发文档)。
 
 <p align="right">(<a href="#readme-top">回到顶部</a>)</p>
 
@@ -176,7 +176,7 @@ AI 助手规则以 `CLAUDE.md` 为唯一权威源；`AGENTS.md` 只作为 Codex 
 
 ---
 
-### 已完成（v0.2.1）
+### 已完成（v0.3.0）
 
 - [x] 搭建项目骨架与依赖管理（uv）
 - [x] 接入 YOLO 检测模块（含模型注册表 + 按需加载 + 热卸载/重载）

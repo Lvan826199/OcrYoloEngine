@@ -1,6 +1,6 @@
 [project]
 name = "ocr-yolo-engine"
-version = "0.2.1"
+version = "0.3.0"
 description = "面向自动化测试的视觉识别服务:OCR + YOLO + 模板匹配,只做推理返回坐标"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -49,6 +49,10 @@ ocr-yolo = "ocr_yolo_engine.cli:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+# yolo extra 里的 clip 是 git 直接引用(ultralytics 官方 CLIP fork 无 PyPI 包),hatchling 需显式放行。
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ocr_yolo_engine"]

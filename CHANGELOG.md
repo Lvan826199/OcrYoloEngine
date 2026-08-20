@@ -5,7 +5,7 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.3.0] - 2026-08-20
 
 ### 新增
 - **MCP 服务封装（给 AI Agent 用）**：新增 `ocr-yolo mcp [--allow-root PATH]` 子命令，以 MCP stdio 方式把识别能力暴露成 7 个工具（ocr / detect / detect_open / match / recognize / list_models / list_templates），Claude Code 等 Agent 可直接调用本引擎"看"截图。双层结构（纯业务层零 SDK 依赖 + 装配薄层懒加载）；不暴露 unload/reload 运维操作；出参剔除 debug_image 保护 Agent 上下文；stdio 无网络面故不做 API Key，安全边界为 image_path 文件白名单（默认拒绝一切路径）。依赖官方 `mcp>=2,<3`（新 `mcp` extra，dev 同步纳入保证 CI 覆盖），契约测试用 2.0 原生内存传输做真实协议往返。新增默认测试 17 个（209 全绿）。取舍见 ADR 0008。

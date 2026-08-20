@@ -12,6 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from ocr_yolo_engine import __version__
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.observability.logging import (
     bind_request_id,
@@ -43,7 +44,7 @@ def create_app(ctx: AppContext | None = None, settings: Settings | None = None) 
     app = FastAPI(
         lifespan=_lifespan,
         title="OcrYoloEngine",
-        version="0.2.1",
+        version=__version__,
         description="面向自动化测试的视觉识别服务——截图发过来，返回文字和目标的坐标。",
         openapi_tags=[
             {"name": "识别", "description": "核心识别接口：文字识别、目标检测、模板匹配"},

@@ -17,6 +17,13 @@
 - **修法**:`runtime.py` 改用 `os.path.join`/`os.path.isdir` 拼接与判断路径(行为等价),不再受 pathlib 平台类选择影响。
 - **验证**:`tests/unit/test_runtime.py` 4 个用例在 Linux 全绿;逻辑与 Windows 实际行为无差(仍以 `os.name`/`os.add_dll_directory` 为准)。
 
+### 版本号三处硬编码漂移
+
+- **现象**:`pyproject.toml` 为 0.2.1,而 `ocr_yolo_engine.__version__` 硬编码 0.2.0、`service/app.py` 的 FastAPI version 硬编码 0.2.1,三处已经不一致。
+- **根因**:版本号多点硬编码,发版时靠人肉同步,必然漂移。
+- **修法**:`__init__.__version__` 改读 `importlib.metadata.version("ocr-yolo-engine")`(单点来源 pyproject),`app.py` 复用 `__version__`;测试改为断言与 pyproject 一致。
+- **验证**:`test_package_imports_and_exposes_version`、`test_app_reports_pyproject_version` 全绿;README 徽章与正文版本随发版脚注同步。
+
 ### 明确不改
 
 - **Docker 镜像不带 mcp extra**:MCP 是 stdio 模式(Agent 在本机拉起子进程),容器跑的是 HTTP 服务,装了也用不上,徒增体积;`docs/部署文档.md` 已注明。若将来 MCP 支持网络传输再评估。
