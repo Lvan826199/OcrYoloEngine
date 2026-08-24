@@ -68,13 +68,14 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 def _cmd_infer(args: argparse.Namespace) -> int:
     import os
 
-    from ocr_yolo_engine.observability.logging import bind_request_id, new_request_id
+    from ocr_yolo_engine.observability.logging import bind_caller, bind_request_id, new_request_id
     from ocr_yolo_engine.pipeline_runner import run_recognition
     from ocr_yolo_engine.schemas import ImageInput, RecognizeRequest
     from ocr_yolo_engine.service.deps import build_context
     from ocr_yolo_engine.settings import Settings
 
     bind_request_id(new_request_id())
+    bind_caller("cli")
 
     root = os.path.dirname(os.path.realpath(args.image)) or "."
     ctx = build_context(Settings(allowed_path_roots=[root]))

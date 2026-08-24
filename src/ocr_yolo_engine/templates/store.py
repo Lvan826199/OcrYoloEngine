@@ -37,6 +37,20 @@ class TemplateStore:
     def list_templates(self) -> list[str]:
         return list(self._specs.keys())
 
+    def register(self, spec: TemplateSpec) -> None:
+        """运行时登记(或更新)模板:同名重注册时必须失效旧图缓存。"""
+        with self._lock:
+            self._specs[spec.name] = spec
+            self._cache.pop(spec.name, None)
+            self._gray_cache.pop(spec.name, None)
+
+    def unregister(self, name: str) -> None:
+        """运行时移除模板并清缓存;不存在时静默(幂等,由上层决定是否 404)。"""
+        with self._lock:
+            self._specs.pop(name, None)
+            self._cache.pop(name, None)
+            self._gray_cache.pop(name, None)
+
     def versions(self, names: list[str]) -> dict[str, str]:
         return {n: self.spec(n).version for n in names}
 

@@ -49,3 +49,21 @@ def test_json_formatter_includes_utc_timestamp():
     # ISO8601 且为 UTC(以 +00:00 结尾)。
     assert payload["time"].endswith("+00:00")
     assert payload["time"][:4].isdigit()
+
+
+def test_json_formatter_includes_caller():
+    """所有日志自动带 caller 字段(调用方归因)。"""
+    import json
+    import logging
+
+    from ocr_yolo_engine.observability.logging import JsonFormatter, bind_caller
+
+    token = bind_caller("agent-01")
+    try:
+        record = logging.LogRecord("t", logging.INFO, __file__, 1, "msg", None, None)
+        payload = json.loads(JsonFormatter().format(record))
+        assert payload["caller"] == "agent-01"
+    finally:
+        from ocr_yolo_engine.observability.logging import _caller
+
+        _caller.reset(token)

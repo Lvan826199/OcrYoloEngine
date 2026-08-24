@@ -556,7 +556,7 @@ def test_metrics_records_error_status(client, scene_with_target_b64):
     )
     assert r.status_code == 404
     m = client.get("/metrics").text
-    assert 'oye_requests_total{method="template",status="error"}' in m
+    assert 'oye_requests_total{method="template",status="error",caller="anonymous"}' in m
 
 
 def test_metrics_endpoint_after_match(client, scene_with_target_b64):
@@ -615,3 +615,25 @@ def test_upload_accepts_classes_form_field(client, scene_with_target_b64):
     )
     assert r.status_code == 404
     assert r.json()["error_code"] == "MODEL_NOT_FOUND"
+
+
+def test_metrics_attributes_requests_to_named_caller(scene_with_target_b64):
+    """归因端到端:命名 key 调识别后,/metrics 的请求计数带 caller 标签。"""
+    from ocr_yolo_engine.observability import metrics
+    from tests.conftest import TEMPLATE_NAME, make_client
+
+    metrics.reset()
+    c = make_client(
+        settings=Settings(
+            api_keys=["k-agent"], api_key_names={"k-agent": "agent-01"}, allowed_path_roots=[]
+        )
+    )
+    r = c.post(
+        "/v1/match",
+        json={"image": {"base64": scene_with_target_b64}, "templates": [TEMPLATE_NAME]},
+        headers={"X-API-Key": "k-agent"},
+    )
+    assert r.status_code == 200
+    text = c.get("/metrics").text
+    assert 'method="template",status="ok",caller="agent-01"' in text
+    metrics.reset()

@@ -51,3 +51,4 @@ configs/templates.yaml
 # 训练产物(教程生成,不入库)
 runs/
 training/demo_dataset/
+templates_store/managed/

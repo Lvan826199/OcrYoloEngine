@@ -7,6 +7,10 @@
 
 ## [未发布]
 
+### 新增
+- **模板远程管理**：`POST /v1/templates`（multipart 上传模板图+登记，立即生效且持久化于 `templates_store/managed/`）与 `DELETE /v1/templates/{name}`；与静态配置同名返回 409 `TEMPLATE_CONFLICT`（新错误码），托管数量上限可配。多机 device_agent 可自助登记自己 App 的图标模板。
+- **调用方归因**：`OYE_API_KEY_NAMES` 把 API key 映射为调用方名，所有日志自动带 `caller` 字段、`/metrics` 请求计数带 `caller` 标签（CLI/MCP 分别归因 `cli`/`mcp-local`）。部门级多调用方的用量归因与排障基础。新增默认测试 20 个（235 全绿）。取舍见 ADR 0010。
+
 ### 修复
 - **依赖声明平台化**:torch/torchvision(Windows shm.dll)与 paddlepaddle/albumentations(Windows OneDNN)的版本上界改用 `sys_platform == 'win32'` 限定,非 Windows 平台分叉到各自实测组合(Linux: torch 2.10.x / torchvision 0.25.x / paddlepaddle 3.3.x / albumentations 2.0.x,真实冒烟全绿);`uv sync` 不再把非 Windows 环境强行降级到 Windows 组合。clip git 依赖钉定 commit;`scripts/check.sh` 的 sync 改 `--inexact`,不再删除环境中多装的 OCR/YOLO 栈。新增 5 个声明守门测试(默认 215 全绿)。每条 pin 的来源问题与实测证据见 `docs/设计与决策.md` ADR 0009 归因表;Windows 侧 dry-run 已确认 torch/torchvision/paddlepaddle/albumentations 解析零变化。
 

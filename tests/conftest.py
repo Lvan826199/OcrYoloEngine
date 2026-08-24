@@ -22,6 +22,7 @@ from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
 from ocr_yolo_engine.service.app import create_app
 from ocr_yolo_engine.service.deps import AppContext
 from ocr_yolo_engine.settings import Settings
+from ocr_yolo_engine.templates.manager import ManagedTemplateRegistry
 from ocr_yolo_engine.templates.store import TemplateSpec, TemplateStore
 from tests.fixtures.factory import make_blank_scene, make_scene_with_patch, scene_b64, write_png
 
@@ -84,6 +85,8 @@ def build_context(settings: Settings | None = None, result_cache_size: int = 0) 
             "template": TemplateRecognizer(store=store),
         },
         cache=cache,
+        # 托管模板注册表指向独立临时目录:契约测试可真实走上传/删除,不污染仓库。
+        template_manager=ManagedTemplateRegistry(tempfile.mkdtemp(prefix="oye_managed_")),
     )
 
 

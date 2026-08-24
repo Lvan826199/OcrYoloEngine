@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ocr_yolo_engine.errors import EngineError
-from ocr_yolo_engine.observability.logging import bind_request_id, new_request_id
+from ocr_yolo_engine.observability.logging import bind_caller, bind_request_id, new_request_id
 from ocr_yolo_engine.pipeline_runner import run_recognition
 from ocr_yolo_engine.schemas import ROI, ImageInput, Method, RecognizeRequest
 from ocr_yolo_engine.service.deps import AppContext
@@ -37,6 +37,7 @@ def _run(ctx: AppContext, **req_kwargs: Any) -> dict[str, Any]:
     """构造请求并执行识别:每次调用绑定新 request_id(对齐 HTTP 中间件与 CLI infer)。"""
     request_id = new_request_id()
     bind_request_id(request_id)
+    bind_caller("mcp-local")
     try:
         req = RecognizeRequest(**req_kwargs)
     except ValidationError as exc:

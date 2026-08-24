@@ -8,8 +8,11 @@ from __future__ import annotations
 import threading
 from collections import defaultdict
 
+from ocr_yolo_engine.observability.logging import current_caller
+
 _lock = threading.Lock()
-_requests: dict[tuple[str, str], int] = defaultdict(int)  # (method, status) -> 次数
+# (method, status, caller) -> 次数;caller 由鉴权层绑定 contextvar(归因,基数=调用方数,有限)。
+_requests: dict[tuple[str, str, str], int] = defaultdict(int)
 _seconds_sum: dict[str, float] = defaultdict(float)  # method -> 累计耗时(秒)
 _seconds_count: dict[str, int] = defaultdict(int)  # method -> 次数
 _cache_events: dict[str, int] = defaultdict(int)  # event(hit/miss) -> 次数
@@ -18,8 +21,9 @@ _cache_events: dict[str, int] = defaultdict(int)  # event(hit/miss) -> 次数
 def record(method: str, elapsed_ms: float, ok: bool = True) -> None:
     """记录一次识别:方法、耗时(毫秒)、是否成功。"""
     status = "ok" if ok else "error"
+    caller = current_caller()
     with _lock:
-        _requests[(method, status)] += 1
+        _requests[(method, status, caller)] += 1
         _seconds_sum[method] += elapsed_ms / 1000.0
         _seconds_count[method] += 1
 
@@ -45,8 +49,11 @@ def render() -> str:
     with _lock:
         lines.append("# HELP oye_requests_total 各识别方法处理的请求数")
         lines.append("# TYPE oye_requests_total counter")
-        for (method, status), count in sorted(_requests.items()):
-            lines.append(f'oye_requests_total{{method="{method}",status="{status}"}} {count}')
+        for (method, status, caller), count in sorted(_requests.items()):
+            lines.append(
+                f'oye_requests_total{{method="{method}",status="{status}",caller="{caller}"}}'
+                f" {count}"
+            )
         lines.append("# HELP oye_inference_seconds 各识别方法推理累计耗时(秒)")
         lines.append("# TYPE oye_inference_seconds summary")
         for method in sorted(_seconds_count):

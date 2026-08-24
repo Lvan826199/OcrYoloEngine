@@ -22,3 +22,13 @@ def test_auth_enabled_rejects_missing_or_wrong():
         verify_api_key("bad", Settings(api_keys=["k1"]))
     assert ei2.value.code is ErrorCode.UNAUTHORIZED
     assert ei2.value.http_status == 401
+
+
+def test_verify_api_key_resolves_caller_name():
+    """归因:命中 api_key_names 返回调用方名;有 key 未命名返回 unnamed;关闭鉴权返回 anonymous。"""
+    from ocr_yolo_engine.service.auth import verify_api_key
+
+    s = Settings(api_keys=["k1", "k2"], api_key_names={"k1": "agent-01"})
+    assert verify_api_key("k1", s) == "agent-01"
+    assert verify_api_key("k2", s) == "unnamed"
+    assert verify_api_key(None, Settings(api_keys=[])) == "anonymous"

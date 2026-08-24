@@ -9,6 +9,8 @@ from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 
 _request_id: ContextVar[str] = ContextVar("request_id", default="-")
+# 调用方归因:鉴权层按 api_key_names 解析后绑定;未绑定(如内部调用)为 "-"。
+_caller: ContextVar[str] = ContextVar("caller", default="-")
 
 
 def new_request_id() -> str:
@@ -23,6 +25,18 @@ def current_request_id() -> str:
     return _request_id.get()
 
 
+def bind_caller(caller: str) -> Token[str]:
+    return _caller.set(caller)
+
+
+def reset_caller(token: Token[str]) -> None:
+    _caller.reset(token)
+
+
+def current_caller() -> str:
+    return _caller.get()
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload = {
@@ -33,6 +47,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
             "request_id": current_request_id(),
+            "caller": current_caller(),
         }
         # 结构化扩展字段(如访问日志的 method/path/status)并入顶层。
         fields = getattr(record, "extra_fields", None)

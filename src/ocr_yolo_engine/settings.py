@@ -19,6 +19,9 @@ class Settings(BaseSettings):
 
     models_config_path: str = "configs/models.yaml"
     templates_config_path: str = "configs/templates.yaml"
+    # 托管模板(经 API 上传)的存储目录与数量上限;目录不入库,多副本部署须各自目录(单写者)。
+    managed_templates_dir: str = "templates_store/managed"
+    managed_templates_max: int = Field(default=500, ge=1)
 
     model_cache_size: int = Field(default=3, ge=1)
     # 结果缓存:size=0 时完全关闭(默认),核心管线零开销;ttl_s=0 表示不过期。
@@ -33,6 +36,8 @@ class Settings(BaseSettings):
 
     allowed_path_roots: list[str] = Field(default_factory=list)
     api_keys: list[str] = Field(default_factory=list)
+    # 调用方归因:key -> 名称(如 {"k1": "agent-01"}),日志与 /metrics 按名归因;不入日志 key 本身。
+    api_key_names: dict[str, str] = Field(default_factory=dict)
 
     @property
     def auth_enabled(self) -> bool:

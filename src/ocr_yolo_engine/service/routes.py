@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFil
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
+from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.image.loader import decode_image_bytes
 from ocr_yolo_engine.observability import metrics
 from ocr_yolo_engine.pipeline_runner import run_recognition
@@ -273,6 +274,71 @@ def list_templates(request: Request) -> dict[str, Any]:
     return {
         "templates": [{"name": n, "version": store.spec(n).version} for n in store.list_templates()]
     }
+
+
+@router.post(
+    "/v1/templates",
+    dependencies=_AUTH,
+    tags=["资产管理"],
+    summary="上传并登记模板（远程管理）",
+    description="上传模板图并立即生效,供跨机调用方(如多机 device_agent)远程登记自己的图标模板。"
+    "\n\n模板名只允许字母/数字/下划线/连字符(1~64);同名再次上传视为更新(传新 version)。"
+    "\n\n与 `configs/templates.yaml` 静态配置同名会返回 409(静态条目只能改配置文件)。"
+    "\n\n上传的模板持久化在服务端 `templates_store/managed/`,重启不丢。",
+)
+async def upload_template(
+    request: Request,
+    file: UploadFile = File(description="模板图文件(PNG/JPG)"),
+    name: str = Form(description="模板名,字母/数字/下划线/连字符"),
+    version: str = Form(default="v1", description="版本号,同名更新时递增"),
+    threshold: float | None = Form(
+        default=None, ge=0.0, le=1.0, description="匹配阈值(可选;深色/低对比模板建议 0.95+)"
+    ),
+) -> dict[str, Any]:
+    ctx = _ctx(request)
+    manager = ctx.template_manager
+    if manager is None:
+        raise EngineError(ErrorCode.INTERNAL, "模板远程管理未启用(上下文未装配托管注册表)")
+    data = await file.read()
+    enforce_byte_limit(data, max_bytes=ctx.settings.max_image_bytes)
+    # 静态条目(在库但不在托管注册表)不可被 API 覆盖。
+    if name in ctx.template_store.list_templates() and name not in manager.load():
+        raise EngineError(
+            ErrorCode.TEMPLATE_CONFLICT,
+            f"模板 {name} 来自静态配置文件,不能经 API 覆盖",
+            details={"template": name},
+        )
+    params: dict[str, Any] = {"threshold": threshold} if threshold is not None else {}
+    spec = manager.save_template(name, version, params, data)
+    ctx.template_store.register(spec)
+    # 资产变更,旧缓存作废(同名更新时尤其重要)。
+    ctx.cache.clear()
+    return {"name": spec.name, "version": spec.version, "status": "registered"}
+
+
+@router.delete(
+    "/v1/templates/{name}",
+    dependencies=_AUTH,
+    tags=["资产管理"],
+    summary="删除托管模板",
+    description="删除经 API 上传的模板(登记与图片文件一并删除)。"
+    "静态配置(`configs/templates.yaml`)里的模板不能删,返回 409。",
+)
+def delete_template(request: Request, name: str) -> dict[str, Any]:
+    ctx = _ctx(request)
+    manager = ctx.template_manager
+    if manager is None:
+        raise EngineError(ErrorCode.INTERNAL, "模板远程管理未启用(上下文未装配托管注册表)")
+    if name in ctx.template_store.list_templates() and name not in manager.load():
+        raise EngineError(
+            ErrorCode.TEMPLATE_CONFLICT,
+            f"模板 {name} 来自静态配置文件,不能经 API 删除",
+            details={"template": name},
+        )
+    manager.delete_template(name)
+    ctx.template_store.unregister(name)
+    ctx.cache.clear()
+    return {"name": name, "status": "deleted"}
 
 
 @router.get(
