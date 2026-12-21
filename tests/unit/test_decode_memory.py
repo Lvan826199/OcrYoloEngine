@@ -140,7 +140,10 @@ def test_the_same_tricks_do_blow_up_an_unguarded_decoder(tmp_path, sample):
 
     assert report["outcomes"] == ["解码器返回空"]
     if report["growth"] is not None:
-        assert report["growth"] > 200 * MB, f"只涨了 {report['growth'] / MB:.0f} MB"
+        # 判据就是上一个用例的反面:不加检查,涨幅超过带检查时允许的上限。
+        # 实测涨幅(GitHub 的 Linux 与 Windows 机器、本机 macOS):PNG 约 300 MB,TIFF 约 244 MB。
+        grew = report["growth"] / MB
+        assert report["growth"] > GROWTH_LIMIT, f"只涨了 {grew:.0f} MB"
 
 
 def _animated_png() -> bytes:

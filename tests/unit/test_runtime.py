@@ -91,7 +91,9 @@ def test_preload_package_skips_missing_package(monkeypatch):
 
 
 def _fresh_interpreter(code: str, extra_env: dict[str, str]) -> str:
-    """在一个全新的解释器里跑一段代码(只有那里才能保证 OpenCV 还没被加载)。"""
+    """在一个全新的解释器里跑一段代码(只有那里才能保证 OpenCV 还没被加载)。
+
+    那段代码只打印 ASCII:子进程的标准输出按系统默认编码写,Windows 上(cp1252)写不出中文。"""
     env = {k: v for k, v in os.environ.items() if k != runtime.OPENCV_PIXEL_LIMIT_ENV}
     env["PYTHONPATH"] = os.pathsep.join([str(_ROOT / "src"), env.get("PYTHONPATH", "")])
     done = subprocess.run(
@@ -115,9 +117,9 @@ import cv2, numpy as np
 ok, buf = cv2.imencode(".png", np.zeros((101, 100, 3), dtype=np.uint8))
 try:
     cv2.imdecode(buf, cv2.IMREAD_COLOR)
-    outcome = "解码成功"
+    outcome = "decoded"
 except cv2.error as exc:
-    outcome = "解码器拒绝" if "CV_IO_MAX_IMAGE_PIXELS" in str(exc) else "其他错误"
+    outcome = "refused" if "CV_IO_MAX_IMAGE_PIXELS" in str(exc) else "other-error"
 print(applied, os.environ.get(OPENCV_PIXEL_LIMIT_ENV), outcome, cap_opencv_decode_pixels(5))
 """
 
@@ -125,13 +127,13 @@ print(applied, os.environ.get(OPENCV_PIXEL_LIMIT_ENV), outcome, cap_opencv_decod
 def test_cap_opencv_decode_pixels_takes_effect_when_set_before_opencv_loads():
     """在加载 OpenCV 之前设上限:10100 像素的图被解码器自己拒绝。
     OpenCV 加载之后再调用不再生效,所以返回 False(最后一列)。"""
-    assert _fresh_interpreter(_CAP_THEN_DECODE, {}) == "True 10000 解码器拒绝 False"
+    assert _fresh_interpreter(_CAP_THEN_DECODE, {}) == "True 10000 refused False"
 
 
 def test_cap_opencv_decode_pixels_keeps_the_operators_own_setting():
     """运维已经显式设置了 OpenCV 的上限:不覆盖。"""
     out = _fresh_interpreter(_CAP_THEN_DECODE, {runtime.OPENCV_PIXEL_LIMIT_ENV: "1000000"})
-    assert out == "False 1000000 解码成功 False"
+    assert out == "False 1000000 decoded False"
 
 
 def test_cap_opencv_decode_pixels_does_nothing_once_opencv_is_loaded(monkeypatch):

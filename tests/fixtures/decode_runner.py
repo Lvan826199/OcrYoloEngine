@@ -13,9 +13,11 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import random
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +39,28 @@ def peak_rss_bytes() -> int | None:
     return int(peak) if sys.platform == "darwin" else int(peak) * 1024  # macOS 给字节,Linux 给 KB
 
 
-def _windows_peak_working_set() -> int | None:
+def restart_peak_tracking() -> None:
+    """让「峰值」从现在重新算起。只有 Linux 做得到,其他平台什么也不做。
+
+    峰值只涨不落:进程启动、导入各个库时的短暂高点会把它垫高,之后一次不超过那个高点的
+    大块分配就看不出来(GitHub 的 Linux 机器上实测垫高了约 100 MB:声明 300 MB 的 PNG 只量出
+    200 MB 的涨幅)。从这一刻重新算起,量到的才是解码本身占的内存。
+    """
+    if sys.platform.startswith("linux"):
+        try:
+            Path("/proc/self/clear_refs").write_text("5", encoding="ascii")
+        except OSError:
+            pass  # 个别沙箱不让写:退回到「可能量少」的旧口径,用例的阈值留了余量
+
+
+@functools.lru_cache(maxsize=1)
+def _windows_memory_reader() -> Callable[[], int | None]:
+    """建好读取 Windows 进程内存计数的函数。整个进程只建一次:
+
+    每次调用都新建一个 ctypes 结构体类的话,ctypes 会把它的指针类型永久留在缓存里,
+    量内存的代码自己就在涨内存——GitHub 的 Windows 机器上实测,每个样本量两次,
+    8400 个样本涨了 126 MB,而解码本身是平的(50.6 → 53.1 MB)。
+    """
     import ctypes
     from ctypes import wintypes
 
@@ -55,22 +78,30 @@ def _windows_peak_working_set() -> int | None:
             ("PeakPagefileUsage", ctypes.c_size_t),
         ]
 
-    try:
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-        psapi = ctypes.WinDLL("psapi", use_last_error=True)  # type: ignore[attr-defined]
-        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-        psapi.GetProcessMemoryInfo.argtypes = [
-            wintypes.HANDLE,
-            ctypes.POINTER(Counters),
-            wintypes.DWORD,
-        ]
-        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.GetProcessMemoryInfo.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(Counters),
+        wintypes.DWORD,
+    ]
+    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+
+    def read() -> int | None:
         counters = Counters()
         counters.cb = ctypes.sizeof(Counters)
         handle = kernel32.GetCurrentProcess()
         if not psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
             return None
         return int(counters.PeakWorkingSetSize)
+
+    return read
+
+
+def _windows_peak_working_set() -> int | None:
+    try:
+        return _windows_memory_reader()()
     except (OSError, AttributeError):
         return None
 
@@ -105,6 +136,7 @@ def main() -> None:
     for data in samples.values():
         _decode(data, task)
         _decode(data[: len(data) // 2], task)
+    restart_peak_tracking()
     baseline = peak_rss_bytes()
 
     outcomes: list[str] = []
