@@ -175,6 +175,63 @@ def test_existing_output_is_not_overwritten_without_force(tmp_path):
     assert len([name for name in after if name.startswith("images/")]) == 10  # 没有旧文件残留
 
 
+def _project(directory: Path, count: int = 6) -> Path:
+    """原始数据按 images/、labels/ 两个目录放的项目(不少人就是这样整理截图和标签的)。"""
+    for index in range(count):
+        write_image(directory / "images" / f"shot_{index}.png", seed=index)
+        write_label(directory / "labels" / f"shot_{index}.txt", ["0 0.5 0.5 0.2 0.2"])
+    return directory
+
+
+def test_output_on_top_of_the_originals_is_refused_and_nothing_is_deleted(tmp_path):
+    """原始图片在 proj/images、标签在 proj/labels,输出目录写成 proj:划分结果要写进 proj/images
+    和 proj/labels——那正是原始目录。以前先是提示「加 --force 覆盖」,加了之后原始图片和标签
+    被删光。"""
+    project = _project(tmp_path / "proj")
+    before = _snapshot(project)
+
+    for extra in ([], ["--force"]):
+        done = _split(
+            *("--images", project / "images", "--labels", project / "labels"),
+            *("--out", project, "--names", "a", *extra),
+        )
+
+        assert done.returncode == 1, done.stdout + done.stderr
+        assert "重叠" in done.stdout
+        assert "--force" not in done.stdout, "这种情况下不能再劝人加 --force"
+        assert _snapshot(project) == before, "原始图片和标签一个都不能少"
+
+
+def test_output_inside_or_around_the_originals_is_refused(tmp_path):
+    """输出目录在原始目录里面(下次划分会把这次生成的图当成原始截图),或者原始目录在输出的
+    images / labels 里面(--force 会连它一起删),都不行;放在旁边可以。"""
+    shots = _export(tmp_path / "shots", 6)
+    inside = _split("--images", shots, "--out", shots / "dataset")
+    assert inside.returncode == 1 and "重叠" in inside.stdout
+    assert not (shots / "dataset").exists()
+
+    nested = tmp_path / "nested"
+    for index in range(6):
+        write_image(nested / "images" / "raw" / f"shot_{index}.png", seed=index)
+        write_label(nested / "images" / "raw" / f"shot_{index}.txt", ["0 0.5 0.5 0.2 0.2"])
+    before = _snapshot(nested)
+    around = _split(
+        "--images", nested / "images" / "raw", "--out", nested, "--names", "a", "--force"
+    )
+    assert around.returncode == 1 and "重叠" in around.stdout
+    assert _snapshot(nested) == before
+
+    project = _project(tmp_path / "proj")
+    before = _snapshot(project / "images") | _snapshot(project / "labels")
+    beside = _split(
+        *("--images", project / "images", "--labels", project / "labels"),
+        *("--out", project / "dataset", "--names", "a"),
+    )
+    assert beside.returncode == 0, beside.stdout + beside.stderr
+    assert _snapshot(project / "images") | _snapshot(project / "labels") == before
+    assert len(_stems(project / "dataset" / "images" / "train")) == 5
+
+
 def test_inputs_that_cannot_be_split_are_explained(tmp_path):
     source = _export(tmp_path / "export", 6, classes_txt=False)
 

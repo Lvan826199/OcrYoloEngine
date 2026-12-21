@@ -352,6 +352,13 @@
 - **修法**:导入 ultralytics 的三处——服务的 YOLO、YOLO-World 加载器,训练脚本的统一入口——都包在 `keep_output_encoding()` 里(`console.py`;`training/_common.py` 里有一份同样的,训练目录不引用服务代码):导入完发现编码被改了就改回去,连同「写不出就转义」的处理方式一起。要包住的是 `ultralytics.utils` 的加载,而不只是 `import ultralytics` 这一句:这个包是懒加载的,`import ultralytics` 几乎什么都不做,到第一次取 `ultralytics.YOLO` 时才把自己加载进来——训练脚本的入口因此显式多导入一句 `ultralytics.utils`。服务这一份同一时刻只让一个线程进来:两个模型同时第一次加载时,后进来的会把「被改掉、还没改回去」的编码当成原来的记下,出去时再「改回」成它。改回去之后 ultralytics 自己的日志也按系统编码写,系统编码里没有的字符(英文 Windows 上是进度条用的制表符)写成转义。
 - **验证**:是排查上一条(Windows 上 66 条用例失败)时发现的。默认用例 4 条:任何平台上用同一句 `sys.stdout.reconfigure(encoding="utf-8")` 复现(真实的命令行 + 替身包;探针脚本;两个线程同时加载;训练脚本的统一入口),修复前输出是「前一半转义、后一半 UTF-8 字节」。真实模型冒烟 2 条(`test_output_keeps_its_encoding_after_the_framework_is_loaded`、`test_cli_infer_error_after_loading_real_ultralytics_keeps_the_encoding`):只有用例、没有修复的代码在 Windows 流水线上是 `2 failed, 28 passed`——指标表与「识别失败(MODEL_LOAD_FAILED)」都是 UTF-8 字节;Linux 上 ultralytics 不改编码,30 条全过。第一版修复只包住了 `import ultralytics` 这一句,Windows 上是 `1 failed, 29 passed`:命令行那条好了,训练脚本那条照旧——默认用例里的替身包当时在「导入包」时改编码,与真实的包(懒加载)不一样,所以没抓到;替身包随后改成与真实的包同样的结构(`tests/fixtures/standin_ultralytics.py`),默认用例先红后绿。
 
+### 划分数据集:输出目录盖在原始目录上,加 `--force` 之后原始图片和标签被删光
+
+- **现象**:原始图片在 `proj/images`、标签在 `proj/labels`(不少人就是这样整理的),想把划分结果也放在 `proj` 下,于是 `--out proj`。工具报「输出目录里已经有数据了……加 `--force` 覆盖」;加上 `--force` 再跑,`proj/images`、`proj/labels` 里的原始文件全部被删,随后以 `FileNotFoundError` 崩溃。脚本开头写的是「原始目录不会被改动」。
+- **根因**:划分结果固定写进 `<输出目录>/images` 和 `<输出目录>/labels`,`--force` 先把这两个目录整个删掉再写。这两个目录恰好就是原始目录时,删的就是原始数据。工具没有检查输出与输入是否重叠。
+- **修法**:动任何文件之前先检查:`<输出目录>/images`、`<输出目录>/labels` 与原始的图片目录、标签目录,只要是同一个目录、或者一个在另一个里面,就拒绝并说明原因、给一个放在旁边的目录作例子;加没加 `--force` 都一样。「输出在原始目录里面」也拒绝——下次划分时,这次生成的图会被当成原始截图。
+- **验证**:`test_training_split_dataset.py` 新增 2 条(真实的图片与标签,像用户一样运行脚本):盖在原始目录上(不加 / 加 `--force`)都拒绝、提示里不再出现 `--force`、原始文件逐个比对内容一个不少;输出在原始目录里面、原始目录在输出的 `images` 里面都拒绝;放在旁边(`proj/dataset`)照常划分。修复前这两条都是红的。
+
 ### 核实后不成立
 
 - **MCP stdio 模式下 PaddleOCR 的日志污染协议通道**(计划第 5 项):用真实的 `ocr-yolo mcp` 进程 + 真实 PaddleOCR 实测,`OYE_OCR_WORKERS` 为 0 和 1 时标准输出上都没有协议以外的内容(MCP SDK 接管了标准输出,PaddleOCR 的日志落在 stderr)。不需要改代码;新增的两个真实模型冒烟用例与一个默认用例(`test_mcp_stdio_process.py`)把这一点守住,Linux 与 Windows 流水线都通过。

@@ -96,6 +96,36 @@ def plan_split(
     return sorted(name for name, _ in train), sorted(name for name, _ in val)
 
 
+def _overlap(first: Path, second: Path) -> bool:
+    """两个目录是同一个,或者一个在另一个里面。"""
+    a, b = first.resolve(), second.resolve()
+    return a == b or a in b.parents or b in a.parents
+
+
+def _refuse_overlap(images_dir: Path, labels_dir: Path, out_dir: Path) -> None:
+    """划分结果写进 <输出目录>/images 和 <输出目录>/labels;它们不能和原始目录重叠。
+
+    重叠有两种害处:原始目录就是(或者在)输出的 images / labels 里面时,--force 清旧结果会把
+    原始图片和标签一起删掉;输出在原始目录里面时,下次划分会把这次生成的图当成原始截图。
+    """
+    for source, what in ((images_dir, "图片"), (labels_dir, "标签")):
+        for target in (out_dir / "images", out_dir / "labels"):
+            if not _overlap(source, target):
+                continue
+            beside = images_dir.resolve().parent / "dataset"
+            safe = not any(
+                _overlap(origin, beside / part)
+                for origin in (images_dir, labels_dir)
+                for part in ("images", "labels")
+            )
+            raise SplitError(
+                f"输出目录和原始的{what}目录重叠了:划分结果要写进 {target},"
+                f"而原始的{what}在 {source}。请把 --out 换到别处"
+                + (f"(例如 {beside})" if safe else "")
+                + ",原始目录不会被改动。"
+            )
+
+
 def split_dataset(
     images_dir: Path,
     labels_dir: Path,
@@ -114,6 +144,7 @@ def split_dataset(
         raise SplitError(f"标签目录不存在:{labels_dir}")
     if not 0 < val_ratio < 1:
         raise SplitError("--val-ratio 应该在 0 和 1 之间(不含),例如 0.2")
+    _refuse_overlap(images_dir, labels_dir, out_dir)  # 在动任何文件之前
     images = list_images(images_dir)
     if not images:
         raise SplitError(f"图片目录里没有图片:{images_dir}")
