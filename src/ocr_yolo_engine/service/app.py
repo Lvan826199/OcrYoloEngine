@@ -21,11 +21,13 @@ from ocr_yolo_engine.observability.logging import (
     setup_logging,
 )
 from ocr_yolo_engine.runtime import preload_package_if_available, prepare_package_dll_directory
+from ocr_yolo_engine.service.body_limit import BodyLimitMiddleware
 from ocr_yolo_engine.service.deps import AppContext, build_context
 from ocr_yolo_engine.service.routes import router
 from ocr_yolo_engine.settings import Settings
 
 _access_logger = logging.getLogger("ocr_yolo_engine.access")
+_logger = logging.getLogger(__name__)
 
 
 def create_app(ctx: AppContext | None = None, settings: Settings | None = None) -> FastAPI:
@@ -55,6 +57,12 @@ def create_app(ctx: AppContext | None = None, settings: Settings | None = None) 
     )
     app.state.ctx = ctx or build_context(settings)
 
+    # 请求体总大小上限。先加的中间件在里层:它在「请求上下文」中间件之内,
+    # 所以它答复的 413 同样带 X-Request-ID、同样记访问日志。
+    app.add_middleware(
+        BodyLimitMiddleware, max_body_bytes=app.state.ctx.settings.max_request_body_bytes
+    )
+
     # request_id 必须在 async 中间件里绑定:同步路由跑在线程池,
     # 线程内对 contextvar 的修改传不回事件循环,异常处理器会取到占位 "-"。
     # 同一中间件顺带:给所有响应(含错误)加 X-Request-ID 头 + 记结构化访问日志。
@@ -65,7 +73,14 @@ def create_app(ctx: AppContext | None = None, settings: Settings | None = None) 
         request_id = new_request_id()
         bind_request_id(request_id)
         started = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:  # noqa: BLE001 - 没预料到的异常也走统一错误体,细节只进日志
+            _logger.exception("处理请求时出现未预期的异常")
+            error = EngineError(ErrorCode.INTERNAL, "服务内部错误,请凭 request_id 查服务日志")
+            response = JSONResponse(
+                status_code=error.http_status, content=error.to_body(request_id)
+            )
         elapsed_ms = (time.perf_counter() - started) * 1000
         response.headers["X-Request-ID"] = request_id
         _access_logger.info(

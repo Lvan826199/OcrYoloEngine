@@ -6,7 +6,7 @@ import pytest
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.preprocessing.pipeline import (
     crop_roi,
-    enforce_limits,
+    enforce_byte_limit,
     finalize_detections,
     to_rgb,
 )
@@ -20,23 +20,17 @@ def test_to_rgb_swaps_channels():
     assert list(rgb[0, 0]) == [30, 20, 10]
 
 
-def test_enforce_limits_bytes():
-    img = np.zeros((2, 2, 3), dtype=np.uint8)
+def test_enforce_byte_limit_rejects_oversized_bytes():
     with pytest.raises(EngineError) as ei:
-        enforce_limits(b"x" * 100, img, max_bytes=10, max_pixels=10_000)
+        enforce_byte_limit(b"x" * 100, max_bytes=10)
     assert ei.value.code is ErrorCode.IMAGE_TOO_LARGE
+    assert ei.value.details == {"bytes": 100, "max_bytes": 10}
 
 
-def test_enforce_limits_pixels():
-    img = np.zeros((200, 200, 3), dtype=np.uint8)
-    with pytest.raises(EngineError) as ei:
-        enforce_limits(b"x", img, max_bytes=10_000, max_pixels=100)
-    assert ei.value.code is ErrorCode.IMAGE_TOO_LARGE
-
-
-def test_enforce_limits_ok():
-    img = np.zeros((5, 5, 3), dtype=np.uint8)
-    enforce_limits(b"x" * 5, img, max_bytes=10, max_pixels=100)
+def test_enforce_byte_limit_accepts_bytes_at_the_limit():
+    # 分辨率上限不在这里:由 decode_image_bytes(..., max_pixels=...) 在解码前校验,
+    # 见 tests/unit/test_input_limits.py。
+    enforce_byte_limit(b"x" * 10, max_bytes=10)
 
 
 def test_crop_roi_returns_cropped_and_offset():

@@ -86,7 +86,11 @@ def build_context(settings: Settings | None = None, result_cache_size: int = 0) 
         },
         cache=cache,
         # 托管模板注册表指向独立临时目录:契约测试可真实走上传/删除,不污染仓库。
-        template_manager=ManagedTemplateRegistry(tempfile.mkdtemp(prefix="oye_managed_")),
+        template_manager=ManagedTemplateRegistry(
+            tempfile.mkdtemp(prefix="oye_managed_"),
+            max_image_pixels=settings.max_image_pixels,
+            allow_unchecked_formats=settings.allow_unchecked_image_formats,
+        ),
     )
 
 

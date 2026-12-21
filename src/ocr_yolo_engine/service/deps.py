@@ -70,7 +70,10 @@ def build_context(settings: Settings | None = None) -> AppContext:
     # 模板双来源:静态配置(configs yaml) + 托管注册表(API 上传);冲突静态优先(ADR 0010)。
     static_specs = load_template_specs(settings.templates_config_path)
     template_manager = ManagedTemplateRegistry(
-        settings.managed_templates_dir, max_entries=settings.managed_templates_max
+        settings.managed_templates_dir,
+        max_entries=settings.managed_templates_max,
+        max_image_pixels=settings.max_image_pixels,
+        allow_unchecked_formats=settings.allow_unchecked_image_formats,
     )
     managed_specs = template_manager.load()
     for name in managed_specs.keys() & static_specs.keys():

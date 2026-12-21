@@ -59,6 +59,23 @@ def _run(
     return result
 
 
+async def read_upload(file: UploadFile, max_bytes: int) -> bytes:
+    """读出上传文件的内容;超过字节上限的不读进内存。
+
+    框架解析表单时已经把文件存进了临时文件并记下大小:大小超限直接拒绝;
+    没有大小信息时最多读「上限 + 1」个字节就能下结论。
+    """
+    if file.size is not None and file.size > max_bytes:
+        raise EngineError(
+            ErrorCode.IMAGE_TOO_LARGE,
+            "图片字节数超过上限",
+            details={"bytes": file.size, "max_bytes": max_bytes},
+        )
+    data = await file.read(max_bytes + 1)
+    enforce_byte_limit(data, max_bytes=max_bytes)
+    return data
+
+
 def _parse_upload_roi(raw: str | None) -> ROI | None:
     """解析 upload 表单里的 roi JSON 字符串,统一转成 FastAPI 422 校验错误。"""
     if raw is None or not raw.strip():
@@ -211,9 +228,8 @@ async def recognize_upload(
         default="none", description="合并策略：none / priority / dedup / concat"
     ),
 ) -> RecognizeResponse:
-    data = await file.read()
     # 字节上限最先校验(先于参数校验与解码);解码下沉到管线,缓存命中时可整个跳过。
-    enforce_byte_limit(data, max_bytes=_ctx(request).settings.max_image_bytes)
+    data = await read_upload(file, _ctx(request).settings.max_image_bytes)
     method_list = cast(list[Method], [m.strip() for m in methods.split(",") if m.strip()])
     template_list = [t.strip() for t in templates.split(",") if t.strip()] if templates else None
     class_list = [c.strip() for c in classes.split(",") if c.strip()] if classes else None
@@ -326,8 +342,7 @@ async def upload_template(
     if manager is None:
         raise EngineError(ErrorCode.INTERNAL, "模板远程管理未启用(上下文未装配托管注册表)")
     scale_list = _parse_upload_scales(scales)
-    data = await file.read()
-    enforce_byte_limit(data, max_bytes=ctx.settings.max_image_bytes)
+    data = await read_upload(file, ctx.settings.max_image_bytes)
     # 静态条目(在库但不在托管注册表)不可被 API 覆盖。
     if name in ctx.template_store.list_templates() and name not in manager.load():
         raise EngineError(

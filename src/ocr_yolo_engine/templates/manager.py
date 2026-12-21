@@ -18,20 +18,29 @@ import threading
 from typing import Any
 
 import cv2
-import numpy as np
 import yaml
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
+from ocr_yolo_engine.image.loader import decode_image_bytes
 from ocr_yolo_engine.templates.store import TemplateSpec, normalize_template_params
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 class ManagedTemplateRegistry:
-    def __init__(self, root_dir: str, max_entries: int = 500) -> None:
+    def __init__(
+        self,
+        root_dir: str,
+        max_entries: int = 500,
+        max_image_pixels: int | None = None,
+        allow_unchecked_formats: bool = False,
+    ) -> None:
         self._root = root_dir
         self._registry_path = os.path.join(root_dir, "registry.yaml")
         self._max_entries = max_entries
+        # 上传的模板图与请求图片用同一套限制:分辨率上限(None = 不限)、接受哪些格式。
+        self._max_image_pixels = max_image_pixels
+        self._allow_unchecked_formats = allow_unchecked_formats
         self._lock = threading.Lock()
 
     # ---------- 读 ----------
@@ -72,11 +81,20 @@ class ManagedTemplateRegistry:
             raise EngineError(
                 ErrorCode.VALIDATION_ERROR, f"模板参数非法:{exc}", details={"template": name}
             ) from exc
-        img: np.ndarray | None = cv2.imdecode(
-            np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR
-        )
-        if img is None:
-            raise EngineError(ErrorCode.INVALID_IMAGE, "模板图无法解码", details={"template": name})
+        try:
+            img = decode_image_bytes(
+                image_bytes,
+                max_pixels=self._max_image_pixels,
+                allow_unchecked_formats=self._allow_unchecked_formats,
+            )
+        except EngineError as exc:
+            if exc.code is ErrorCode.INVALID_IMAGE:
+                raise EngineError(
+                    ErrorCode.INVALID_IMAGE,
+                    "模板图无法解码",
+                    details={"template": name, "reason": exc.message},
+                ) from exc
+            raise
 
         with self._lock:
             entries = self.load()

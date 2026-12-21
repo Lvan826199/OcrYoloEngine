@@ -42,6 +42,10 @@ class Settings(BaseSettings):
 
     max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     max_image_pixels: int = Field(default=4096 * 4096, gt=0)
+    # 默认只解码能在解码前核对尺寸与结构的格式(PNG / JPEG / BMP / GIF / WebP)。
+    # 设为 true 后其他格式(TIFF / JPEG 2000 / AVIF 等)也交给 OpenCV 解码:它们只受解码器
+    # 自身上限的约束,实测 0.4 KB 的 TIFF 可以让解码器占 1 GB 内存——只在调用方可信时打开。
+    allow_unchecked_image_formats: bool = False
 
     allowed_path_roots: list[str] = Field(default_factory=list)
     api_keys: list[str] = Field(default_factory=list)
@@ -51,6 +55,15 @@ class Settings(BaseSettings):
     @property
     def auth_enabled(self) -> bool:
         return len(self.api_keys) > 0
+
+    @property
+    def max_request_body_bytes(self) -> int:
+        """整个请求体的字节上限,由图片字节上限推出,不单独配置。
+
+        图片以 base64 放在 JSON 里时体积是原来的 4/3;再留 1 MiB 给其余字段
+        (模板名、提示词、表单分隔符等)。超过这个数的请求体不会被接收进内存或临时文件。
+        """
+        return (self.max_image_bytes + 2) // 3 * 4 + 1024 * 1024
 
 
 @lru_cache

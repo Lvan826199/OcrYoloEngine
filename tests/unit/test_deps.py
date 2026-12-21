@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 import pytest
 
@@ -12,6 +13,7 @@ from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
 from ocr_yolo_engine.recognizers.template import TemplateRecognizer, default_parallelism
 from ocr_yolo_engine.service import deps
 from ocr_yolo_engine.settings import Settings
+from tests.fixtures.big_images import solid_png
 
 
 def test_build_context_preloads_torch_runtime(monkeypatch):
@@ -37,6 +39,56 @@ def test_build_context_wires_template_workers():
         recognizer = ctx.recognizers["template"]
         assert isinstance(recognizer, TemplateRecognizer)
         assert recognizer.max_parallel == expected
+
+
+def test_build_context_limits_uploaded_template_resolution(tmp_path):
+    """真实装配出来的托管模板注册表带着分辨率上限(与请求图片用同一个配置)。"""
+    ctx = deps.build_context(
+        Settings(managed_templates_dir=str(tmp_path / "managed"), max_image_pixels=100 * 100)
+    )
+    try:
+        manager = ctx.template_manager
+        assert manager is not None
+        with pytest.raises(EngineError) as caught:
+            manager.save_template("big", "v1", {}, solid_png(101, 100))
+        assert caught.value.code is ErrorCode.IMAGE_TOO_LARGE
+        assert caught.value.details == {"pixels": 10_100, "max_pixels": 10_000}
+        manager.save_template("ok", "v1", {}, solid_png(100, 100))
+    finally:
+        ctx.close()
+
+
+def _tiff_bytes() -> bytes:
+    ok, buf = cv2.imencode(".tiff", np.zeros((16, 16, 3), dtype=np.uint8))
+    assert ok
+    return bytes(buf.tobytes())
+
+
+def test_build_context_passes_the_format_policy_to_template_uploads(tmp_path):
+    """OYE_ALLOW_UNCHECKED_IMAGE_FORMATS 对上传的模板图同样生效:默认拒绝 TIFF,放开后接受。"""
+    refusing = deps.build_context(Settings(managed_templates_dir=str(tmp_path / "default")))
+    try:
+        assert refusing.template_manager is not None
+        with pytest.raises(EngineError) as caught:
+            refusing.template_manager.save_template("t", "v1", {}, _tiff_bytes())
+        assert caught.value.code is ErrorCode.INVALID_IMAGE
+        assert caught.value.details["reason"].startswith("不支持的图片格式")
+    finally:
+        refusing.close()
+
+    allowing = deps.build_context(
+        Settings(
+            managed_templates_dir=str(tmp_path / "allowing"), allow_unchecked_image_formats=True
+        )
+    )
+    try:
+        assert allowing.template_manager is not None
+        spec = allowing.template_manager.save_template("t", "v1", {}, _tiff_bytes())
+        # 落盘的是重新编码过的 PNG,不是调用方发来的原始字节
+        stored = open(spec.path, "rb").read()
+        assert stored.startswith(b"\x89PNG") and cv2.imread(spec.path).shape == (16, 16, 3)
+    finally:
+        allowing.close()
 
 
 def test_build_context_wires_ocr_workers():

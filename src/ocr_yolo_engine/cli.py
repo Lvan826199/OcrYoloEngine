@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from ocr_yolo_engine.console import make_stdout_safe, print_json
@@ -49,7 +50,25 @@ def _find_free_port(host: str, start: int, max_tries: int = 10) -> int | None:
     return None
 
 
+def _cap_decoder(command: str) -> None:
+    """在加载 OpenCV 之前,把它的解码像素上限设成与服务的分辨率上限一致。"""
+    from ocr_yolo_engine.runtime import OPENCV_PIXEL_LIMIT_ENV, cap_opencv_decode_pixels
+    from ocr_yolo_engine.settings import Settings
+
+    if not cap_opencv_decode_pixels(Settings().max_image_pixels) and (
+        OPENCV_PIXEL_LIMIT_ENV not in os.environ
+    ):  # pragma: no cover - 只在别的代码抢先加载了 OpenCV 时出现
+        print(
+            f"提示:{command} 启动时 OpenCV 已经加载,它自己的解码像素上限未能设置。"
+            "默认配置不受影响;放开了其他图片格式(OYE_ALLOW_UNCHECKED_IMAGE_FORMATS)的,"
+            f"请在启动前设置环境变量 {OPENCV_PIXEL_LIMIT_ENV}",
+            file=sys.stderr,
+        )
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
+    _cap_decoder("serve")  # 必须先于下面这些会加载 OpenCV 的导入
+
     import uvicorn  # 懒加载
 
     from ocr_yolo_engine.service.app import create_app
@@ -67,8 +86,6 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 
 def _cmd_infer(args: argparse.Namespace) -> int:
-    import os
-
     from ocr_yolo_engine.observability.logging import bind_caller, bind_request_id, new_request_id
     from ocr_yolo_engine.pipeline_runner import run_recognition
     from ocr_yolo_engine.schemas import ImageInput, RecognizeRequest
@@ -98,7 +115,7 @@ def _cmd_infer(args: argparse.Namespace) -> int:
 
 def _cmd_mcp(args: argparse.Namespace) -> int:
     """MCP stdio 服务:stdout 是协议通道,本函数内严禁 print,提示一律走 stderr。"""
-    import os
+    _cap_decoder("mcp")  # 必须先于下面这些会加载 OpenCV 的导入
 
     from ocr_yolo_engine.mcp_server.server import build_server
     from ocr_yolo_engine.observability.logging import setup_logging

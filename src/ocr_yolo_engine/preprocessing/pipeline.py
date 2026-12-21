@@ -26,24 +26,15 @@ def to_rgb(bgr: np.ndarray) -> np.ndarray:
 
 
 def enforce_byte_limit(raw_bytes: bytes, *, max_bytes: int) -> None:
-    """校验原始字节数不超过上限;必须在解码前调用,防解压炸弹先吃内存。"""
+    """校验原始字节数不超过上限;在解码之前调用。
+
+    分辨率上限由 `image.loader.decode_image_bytes(..., max_pixels=...)` 负责(解码前读文件头)。
+    """
     if len(raw_bytes) > max_bytes:
         raise EngineError(
             ErrorCode.IMAGE_TOO_LARGE,
             "图片字节数超过上限",
             details={"bytes": len(raw_bytes), "max_bytes": max_bytes},
-        )
-
-
-def enforce_limits(raw_bytes: bytes, image: np.ndarray, *, max_bytes: int, max_pixels: int) -> None:
-    """校验字节数与分辨率不超过上限;超过时抛 IMAGE_TOO_LARGE。"""
-    enforce_byte_limit(raw_bytes, max_bytes=max_bytes)
-    h, w = image.shape[:2]
-    if w * h > max_pixels:
-        raise EngineError(
-            ErrorCode.IMAGE_TOO_LARGE,
-            "图片分辨率超过上限",
-            details={"pixels": w * h, "max_pixels": max_pixels},
         )
 
 

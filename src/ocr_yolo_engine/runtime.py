@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import os
+import sys
 from collections.abc import Callable
 from typing import cast
 
@@ -62,4 +63,25 @@ def preload_package_if_available(package: str, subdir: str = "lib") -> bool:
     prepare_package_dll_directory(package, subdir=subdir)
     importlib.import_module(package)
     _PRELOADED_PACKAGES.add(package)
+    return True
+
+
+OPENCV_PIXEL_LIMIT_ENV = "OPENCV_IO_MAX_IMAGE_PIXELS"
+
+
+def cap_opencv_decode_pixels(max_pixels: int) -> bool:
+    """让 OpenCV 自己在解码前拒绝像素数超限的图片(对它支持的所有格式都有效)。
+
+    OpenCV 只在加载时读一次这个环境变量,所以必须在第一次 `import cv2` 之前调用;
+    由长期运行、接收外部图片的入口(`ocr-yolo serve` / `ocr-yolo mcp`)在启动时调用。
+    运维已经显式设置了这个环境变量的,以运维的为准。返回是否由本函数设置。
+
+    用途:默认只解码能在解码前核对的五种格式(`image.probe`),用不到这一层;部署者放开其他格式
+    (`OYE_ALLOW_UNCHECKED_IMAGE_FORMATS`)之后,JPEG 2000、AVIF、TIFF 等靠它拦住声明的像素数超限
+    的图——实测一张 6000x6000 的单色图,JPEG 2000 只有 0.6 KB,解码却要占 500 多 MB。
+    它管不到解码器内部的其他缓冲区(TIFF 的瓦片等),所以放开其他格式仍然只适合调用方可信的部署。
+    """
+    if OPENCV_PIXEL_LIMIT_ENV in os.environ or "cv2" in sys.modules:
+        return False
+    os.environ[OPENCV_PIXEL_LIMIT_ENV] = str(max_pixels)
     return True

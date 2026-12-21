@@ -18,7 +18,6 @@ from ocr_yolo_engine.preprocessing.annotate import draw_detections
 from ocr_yolo_engine.preprocessing.pipeline import (
     crop_roi,
     enforce_byte_limit,
-    enforce_limits,
     finalize_detections,
     to_rgb,
 )
@@ -75,7 +74,7 @@ def run_recognition(
     """
     request_id = current_request_id()
     raw = raw_bytes if raw_bytes is not None else _load_bytes(ctx, req)
-    # 字节上限先于哈希与解码:防解压炸弹先吃内存。
+    # 字节上限先于哈希与解码。
     enforce_byte_limit(raw, max_bytes=ctx.settings.max_image_bytes)
 
     # 结果缓存守卫(外挂,不改核心计算):仅在缓存开启且非 off、非 debug 时生效。
@@ -96,12 +95,11 @@ def run_recognition(
                 merged=hit.merged,
             )
 
-    bgr = decode_image_bytes(raw)
-    enforce_limits(
+    # 格式与分辨率在解码之前按文件头校验(解码后再复核一次):超限的图不占解码的内存。
+    bgr = decode_image_bytes(
         raw,
-        bgr,
-        max_bytes=ctx.settings.max_image_bytes,
         max_pixels=ctx.settings.max_image_pixels,
+        allow_unchecked_formats=ctx.settings.allow_unchecked_image_formats,
     )
     full_h, full_w = bgr.shape[:2]
 
