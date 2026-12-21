@@ -462,7 +462,7 @@
 
 - **现象**:本机没有 Docker,镜像此前从没有在流水线上构建过。新增镜像构建的流水线后,第一次运行两个镜像都在安装依赖这一步失败:`error: Failed to download and build clip @ git+https://github.com/ultralytics/CLIP.git@…`、`Git executable not found`。装上 git 之后能构建了,`docker image ls` 报告的大小是 CPU 镜像 27.7 GB、GPU 镜像 33.1 GB。
 - **根因**:①`yolo` 依赖里的 `clip` 从 git 仓库安装(它没有发布到 PyPI),两个镜像都没装 git——从 v0.3.0 加入 YOLO-World(提交 `1767f85`)起,镜像就构建不出来。②uv 的下载缓存留在镜像里,每个包存了两份(缓存一份,虚拟环境里一份)。
-- **修法**:①两个 Dockerfile 的 `apt-get install` 加上 `git`。②设 `UV_NO_CACHE=1`,安装时不留缓存。新增 `.github/workflows/docker.yml` 与 `scripts/docker_smoke.sh`:构建两个镜像,起容器,在容器里用自带的 Python 发真实请求——模板匹配(示例模板在示例图上的位置)、文字识别(真实游戏截图上的赛道名)、目标检测(自带的 `yolov8n` 找到画面里的人物)、开放词汇检测的文本编码器能导入;再换一个容器,确认文字识别的模型留在卷里、不用重新下载。
+- **修法**:①两个 Dockerfile 的 `apt-get install` 加上 `git`。②设 `UV_NO_CACHE=1`,安装时不留缓存。两条守门用例(`test_docker_assets.py`:锁文件里有 git 源的依赖,镜像就得装 git;安装时不留缓存)——换回修复前的 Dockerfile 两条都是红的。新增 `.github/workflows/docker.yml` 与 `scripts/docker_smoke.sh`:构建两个镜像,起容器,在容器里用自带的 Python 发真实请求——模板匹配(示例模板在示例图上的位置)、文字识别(真实游戏截图上的赛道名)、目标检测(自带的 `yolov8n` 找到画面里的人物)、开放词汇检测的文本编码器能导入;再换一个容器,确认文字识别的模型留在卷里、不用重新下载。
 - **验证**:流水线(GitHub Actions,`ubuntu-latest`)。镜像大小(`docker image ls` 报告的数):CPU 27.7 → 14.4 GB,GPU 33.1 → 19.8 GB。容器里的 Python 环境 8.4 GB,最大的是 NVIDIA 的 CUDA 库 4378 MB、torch 1759 MB、paddle 721 MB、triton 641 MB。两个镜像的构建各 10~12 分钟;容器内的四项识别全部通过。GPU 镜像在显卡上的推理没有验证(流水线的机器没有显卡,GPU 镜像是按 CPU 跑的)。
 - **留下的问题**:CPU 镜像里也有那 4.4 GB 的 CUDA 库——锁定的 torch 在 Linux 上是带 CUDA 的构建。要去掉它得给依赖声明加一个「Linux 上用 CPU 版 torch」的选项,另行处理。
 

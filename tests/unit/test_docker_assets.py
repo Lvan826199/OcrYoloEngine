@@ -25,3 +25,39 @@ def test_dockerfiles_copy_demo_template_assets():
         body = (ROOT / "docker" / name).read_text(encoding="utf-8")
         assert "COPY tests/fixtures/golden_patch.png ./tests/fixtures/golden_patch.png" in body
         assert "COPY tests/fixtures/golden_scene.png ./tests/fixtures/golden_scene.png" in body
+
+
+def _apt_packages(dockerfile: str) -> set[str]:
+    """Dockerfile 里 `apt-get install` 装的包名。"""
+    joined = dockerfile.replace("\\\n", " ")
+    packages: set[str] = set()
+    for line in joined.splitlines():
+        if "apt-get install" not in line:
+            continue
+        arguments = line.split("apt-get install", 1)[1].split("&&", 1)[0]
+        packages.update(word for word in arguments.split() if not word.startswith("-"))
+    return packages
+
+
+def test_images_install_git_when_a_dependency_comes_from_a_git_repository():
+    """依赖里只要有从 git 仓库装的包,镜像里就得有 git——否则 `uv sync` 装不上,镜像构建不出来。
+
+    v0.3.0 加入开放词汇检测时带进了这样一个包(clip),两个镜像从那时起就构建不出来,
+    直到流水线第一次真的去构建才发现。真实的构建由 .github/workflows/docker.yml 核对;
+    这条用例让同样的疏漏在默认测试里就露出来。
+    """
+    lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    no_longer_needed = "锁文件里已经没有 git 源的依赖,这条用例和镜像里的 git 可以去掉了"
+    assert "source = { git = " in lock, no_longer_needed
+
+    for name in ("Dockerfile.cpu", "Dockerfile.gpu"):
+        packages = _apt_packages((ROOT / "docker" / name).read_text(encoding="utf-8"))
+        assert "git" in packages, f"{name} 没有安装 git"
+
+
+def test_images_do_not_keep_the_install_cache():
+    """安装依赖时 uv 默认把下载的包留在缓存里,镜像里每个包就存了两份(实测 CPU 镜像 27.7 GB,
+    去掉缓存后 14.4 GB)。"""
+    for name in ("Dockerfile.cpu", "Dockerfile.gpu"):
+        body = (ROOT / "docker" / name).read_text(encoding="utf-8")
+        assert "UV_NO_CACHE=1" in body.replace("\\\n", " "), f"{name} 安装依赖时留下了缓存"
