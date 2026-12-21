@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from ocr_yolo_engine.errors import EngineError, ErrorCode
+from ocr_yolo_engine.errors import ConfigError, EngineError, ErrorCode
 from ocr_yolo_engine.templates.manager import ManagedTemplateRegistry
 
 
@@ -98,3 +98,52 @@ def test_save_rejects_bad_scales(tmp_path):
         reg.save_template("icon", "v1", {"scales": [0]}, _png_bytes())
     assert exc.value.code is ErrorCode.VALIDATION_ERROR
     assert reg.load() == {}, "校验失败不得落盘"
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("templates: [不是, 映射\n", "不是合法的 YAML"),
+        ("- a\n- b\n", "最外层应该是 templates"),
+        ("templates:\n  - icon\n", "最外层应该是 templates"),
+        ("templates:\n  icon: 图标.png\n", "模板 icon 的登记应该是键值结构"),
+        ("templates:\n  icon:\n    version: v1\n", "模板 icon 缺少 path"),
+        (
+            "templates:\n  icon:\n    path: a.png\n    params:\n      threshold: 高\n",
+            "模板 icon 的 params 非法",
+        ),
+    ],
+)
+def test_a_damaged_registry_is_reported_as_a_config_mistake(tmp_path, content, expected):
+    """登记表由服务自己维护(原子写入),正常不会坏;被手工改坏、或磁盘出问题时,
+    要说清是哪个文件、坏在哪——服务启动时据此只给一句说明,不给调用栈。"""
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    registry = managed / "registry.yaml"
+    registry.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ConfigError) as caught:
+        ManagedTemplateRegistry(str(managed)).load()
+
+    assert "托管模板的登记表损坏" in str(caught.value)
+    assert expected in str(caught.value)
+    assert caught.value.path == str(registry)
+
+
+def test_a_registry_that_is_not_utf8_is_reported_too(tmp_path):
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    (managed / "registry.yaml").write_bytes("templates:\n  图标: {}\n".encode("gbk"))
+
+    with pytest.raises(ConfigError, match="不是 UTF-8"):
+        ManagedTemplateRegistry(str(managed)).load()
+
+
+def test_an_empty_registry_file_means_no_templates(tmp_path):
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    (managed / "registry.yaml").write_text("", encoding="utf-8")
+    assert ManagedTemplateRegistry(str(managed)).load() == {}
+
+    (managed / "registry.yaml").write_text("templates:\n", encoding="utf-8")
+    assert ManagedTemplateRegistry(str(managed)).load() == {}

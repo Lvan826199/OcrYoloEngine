@@ -118,3 +118,38 @@ def test_normalize_scales_rejects_invalid(bad):
 
     with pytest.raises(ValueError):
         normalize_scales(bad)
+
+
+def test_threshold_is_normalized_to_a_number():
+    """threshold 是「匹配得分达到多少才算找到」:0 到 1 之间的数。yaml 里加了引号的数字也认。"""
+    from ocr_yolo_engine.templates.store import normalize_template_params
+
+    assert normalize_template_params({"threshold": 0.9}) == {"threshold": 0.9}
+    assert normalize_template_params({"threshold": 1}) == {"threshold": 1.0}
+    assert normalize_template_params({"threshold": 0}) == {"threshold": 0.0}
+    assert normalize_template_params({"threshold": "0.85"}) == {"threshold": 0.85}
+    assert normalize_template_params({"threshold": None}) == {}  # 写了空值等同于没配
+    assert normalize_template_params(None) == {}
+    assert isinstance(normalize_template_params({"threshold": 1})["threshold"], float)
+
+
+@pytest.mark.parametrize("bad", ["高", 1.5, -0.2, True, [0.9], {"v": 0.9}, float("nan"), "", "1e9"])
+def test_threshold_out_of_range_or_not_a_number_is_rejected(bad):
+    """写错的 threshold 以前照单全收:非数字的让每一次匹配请求都返回 500,
+    超出范围的悄悄变成「永远找不到」(1.5)或「到处都是」(-0.2)。"""
+    from ocr_yolo_engine.templates.store import normalize_template_params
+
+    with pytest.raises(ValueError, match="threshold 必须是 0 到 1 之间的数"):
+        normalize_template_params({"threshold": bad})
+
+
+def test_unknown_params_are_rejected_instead_of_silently_ignored():
+    """拼错的参数名(treshold)以前被悄悄忽略,模板按默认门槛匹配,看起来像是「配置不生效」。"""
+    from ocr_yolo_engine.templates.store import normalize_template_params
+
+    with pytest.raises(ValueError) as caught:
+        normalize_template_params({"treshold": 0.9})
+    assert str(caught.value) == "不认识的参数 treshold(可用:threshold、scales)"
+
+    with pytest.raises(ValueError, match="不认识的参数 method、nms"):
+        normalize_template_params({"threshold": 0.9, "nms": 0.3, "method": "ccoeff"})

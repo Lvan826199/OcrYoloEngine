@@ -20,7 +20,7 @@ from typing import Any
 import cv2
 import yaml
 
-from ocr_yolo_engine.errors import EngineError, ErrorCode
+from ocr_yolo_engine.errors import ConfigError, EngineError, ErrorCode
 from ocr_yolo_engine.image.loader import decode_image_bytes
 from ocr_yolo_engine.templates.store import TemplateSpec, normalize_template_params
 
@@ -46,16 +46,42 @@ class ManagedTemplateRegistry:
     # ---------- 读 ----------
 
     def load(self) -> dict[str, TemplateSpec]:
+        """读登记表。文件不存在或是空的 = 还没有托管模板。
+
+        登记表由本类自己维护(原子写入),正常不会坏;被手工改坏、或磁盘出了问题时抛 ConfigError,
+        点名坏在哪——服务启动时据此只给一句说明(和 models.yaml / templates.yaml 写错时一样)。
+        """
         if not os.path.isfile(self._registry_path):
             return {}
-        with open(self._registry_path, encoding="utf-8") as fh:
-            data = yaml.safe_load(fh) or {}
+        try:
+            with open(self._registry_path, encoding="utf-8") as fh:
+                data = yaml.safe_load(fh)
+        except yaml.YAMLError as exc:
+            where = getattr(exc, "problem_mark", None)
+            line = f"(第 {where.line + 1} 行附近)" if where is not None else ""
+            raise self._damaged(f"不是合法的 YAML{line}") from exc
+        except UnicodeDecodeError as exc:
+            raise self._damaged("不是 UTF-8 编码") from exc
+        except OSError as exc:
+            raise self._damaged(f"读不出来({exc})") from exc
+        if data is None:
+            return {}
+        templates = data.get("templates", {}) if isinstance(data, dict) else None
+        if templates is None and isinstance(data, dict):
+            return {}  # 只写了 templates: 而没有内容
+        if not isinstance(templates, dict):
+            raise self._damaged("最外层应该是 templates: {模板名: {path, version, params}}")
         out: dict[str, TemplateSpec] = {}
-        for name, cfg in (data.get("templates") or {}).items():
+        for raw_name, cfg in templates.items():
+            name = str(raw_name)
+            if not isinstance(cfg, dict):
+                raise self._damaged(f"模板 {name} 的登记应该是键值结构(path / version / params)")
+            if not isinstance(cfg.get("path"), str) or not cfg["path"]:
+                raise self._damaged(f"模板 {name} 缺少 path(模板图片的路径)")
             try:
                 params = normalize_template_params(cfg.get("params"))
-            except ValueError as exc:  # 登记表被手工改坏:点名报错
-                raise ValueError(f"托管模板 {name} 的 params 非法:{exc}") from exc
+            except ValueError as exc:
+                raise self._damaged(f"模板 {name} 的 params 非法:{exc}") from exc
             out[name] = TemplateSpec(
                 name=name,
                 path=cfg["path"],
@@ -63,6 +89,13 @@ class ManagedTemplateRegistry:
                 params=params,
             )
         return out
+
+    def _damaged(self, what: str) -> ConfigError:
+        return ConfigError(
+            f"托管模板的登记表损坏:{what}。这个文件由服务自己维护,一般不用手改;"
+            "修不好的话可以把它删掉(经接口上传的模板要重新上传)",
+            self._registry_path,
+        )
 
     # ---------- 写 ----------
 

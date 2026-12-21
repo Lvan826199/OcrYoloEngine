@@ -209,6 +209,18 @@ def test_load_model_specs_turns_non_string_model_names_into_strings(tmp_path):
         ("templates:\n  - a\n  - b\n", "templates 下面应该是"),
         ("- a\n- b\n", "最外层应该是"),
         ("templates:\n  icon:\n    path: a.png\n    params: fast\n", "模板 icon 的 params"),
+        (
+            "templates:\n  icon:\n    path: a.png\n    params:\n      threshold: 高\n",
+            "模板 icon 的 params 非法:threshold 必须是 0 到 1 之间的数",
+        ),
+        (
+            "templates:\n  icon:\n    path: a.png\n    params:\n      threshold: 1.5\n",
+            "模板 icon 的 params 非法:threshold 必须是 0 到 1 之间的数",
+        ),
+        (
+            "templates:\n  icon:\n    path: a.png\n    params:\n      treshold: 0.9\n",
+            "模板 icon 的 params 非法:不认识的参数 treshold",
+        ),
         ("templates:\n  icon:\n    path: a.png\n  bad: [\n", "不是合法的 YAML"),
     ],
 )

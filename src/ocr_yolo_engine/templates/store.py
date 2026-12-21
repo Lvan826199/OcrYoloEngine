@@ -53,11 +53,42 @@ def normalize_scales(value: object) -> list[float]:
     return scales
 
 
+# 模板 params 里认得的键。写了别的(多半是拼错)要报出来,不能悄悄忽略。
+TEMPLATE_PARAM_KEYS = ("threshold", "scales")
+
+
+def normalize_threshold(value: object) -> float:
+    """把模板 params.threshold 规范化为 0~1 之间的 float。非法时抛 ValueError。
+
+    yaml 里加了引号的数字("0.9")也认;布尔值、列表、超出范围的数一律不认——
+    不然非数字的会让每次匹配都抛异常,超出范围的悄悄变成「永远找不到」或「到处都是」。
+    """
+    problem = f"threshold 必须是 0 到 1 之间的数:{value!r}"
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        raise ValueError(problem)
+    try:
+        threshold = float(value)
+    except ValueError:
+        raise ValueError(problem) from None
+    if not 0.0 <= threshold <= 1.0:  # NaN 也过不了这个比较
+        raise ValueError(problem)
+    return threshold
+
+
 def normalize_template_params(params: Mapping[str, Any] | None) -> dict[str, Any]:
-    """规范化模板 params,返回新字典;目前只有 scales 需要校验。非法时抛 ValueError。"""
+    """规范化模板 params,返回新字典。非法(值不对、有不认识的键)时抛 ValueError。"""
     out = dict(params or {})
+    unknown = sorted(str(key) for key in out if key not in TEMPLATE_PARAM_KEYS)
+    if unknown:
+        raise ValueError(
+            f"不认识的参数 {'、'.join(unknown)}(可用:{'、'.join(TEMPLATE_PARAM_KEYS)})"
+        )
+    if out.get("threshold") is None:
+        out.pop("threshold", None)  # yaml 里写了空值等同于没配
+    else:
+        out["threshold"] = normalize_threshold(out["threshold"])
     if out.get("scales") is None:
-        out.pop("scales", None)  # yaml 里写了空值等同于没配
+        out.pop("scales", None)
     else:
         out["scales"] = normalize_scales(out["scales"])
     return out
