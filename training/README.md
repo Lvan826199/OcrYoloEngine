@@ -374,11 +374,14 @@ uv run python training/register_model.py --weights runs/detect/train/weights/bes
     --name game_a --data dataset/data.yaml --notify http://127.0.0.1:8000
 ```
 
-- 权重复制到 `models_store/<名字>-<版本>.pt`，版本号默认 `v1`，同名模型再登记自动加一（也可以用 `--version` 指定）；
+- 权重复制到 `models_store/<名字>-<版本>.pt`，版本号默认 `v1`，同名模型再登记自动加一（也可以用 `--version` 指定）。
+  一个版本号对应一份权重：`models_store` 里已经有这个版本号的文件、内容又不一样时，自动取号会跳过它
+  （比如回退过，后面的版本还留着），用 `--version` 指定的则被拒绝——同一个版本号换了权重，服务不会重新加载；
 - 类别表直接取自 `data.yaml`（不用手抄，索引对不上是最常见的问题）。权重里记着训练时的类别表：给的类别表
   个数不同、或者同一批名字换了顺序，就拒绝登记并指出差别（只是改了名字不算错）。这一步要读权重，
   没装训练框架的机器上会跳过；
-- 只改 `configs/models.yaml` 里这一个模型的条目，其他条目和注释原样保留，改之前留一份 `.bak`；
+- 只改 `configs/models.yaml` 里这一个模型的条目（写成一行的 `名字: {path: ...}` 也认得出来），其他条目和注释
+  原样保留，改之前留一份 `.bak`；文件里有模型名写了两次时先让你改掉，不在上面接着改；
 - `--notify` 让运行中的服务重新读取配置，并核对服务那边认到的版本号。服务开了密钥验证时加 `--api-key`
   （或者设环境变量 `OYE_API_KEY`）。不加 `--notify` 的话，自己调一次
   `curl -X POST http://127.0.0.1:8000/v1/models/reload-config`，或者等服务下次启动。

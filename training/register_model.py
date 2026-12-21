@@ -16,11 +16,14 @@
   uv run python training/register_model.py ... --notify http://127.0.0.1:8000
 
 版本号:没登记过的模型从 v1 开始;登记过的在原来的版本号上加一(v1 → v2)。也可以用 --version 指定。
+一个版本号对应一份权重:models_store 里已经有这个版本号的文件、内容又不一样时,自动取号会跳过它,
+用 --version 指定的会被拒绝——同一个版本号换了权重,服务不会重新加载(它按「路径 + 版本号」判断)。
 """
 
 from __future__ import annotations
 
 import argparse
+import filecmp
 import importlib.util
 import json
 import os
@@ -54,6 +57,7 @@ class Registration:
     config_path: Path
     replaced: bool  # 是否覆盖了已有的条目
     backup_path: Path | None
+    skipped: tuple[str, ...] = ()  # 自动取号时跳过的版本号(models_store 里已有它们的权重)
 
 
 def render_entry(
@@ -61,7 +65,7 @@ def render_entry(
 ) -> list[str]:
     """一个模型条目在 models.yaml 里的写法(几行文本)。"""
     lines = [
-        f"{indent}{name}:",
+        f"{indent}{yaml_scalar(name)}:",  # null、123、on 这样的名字要加引号,否则读回来不是文字
         f"{indent * 2}path: {yaml_scalar(path)}",
         f"{indent * 2}version: {yaml_scalar(version)}",
         f"{indent * 2}classes:",
@@ -81,12 +85,49 @@ def _is_content(line: str) -> bool:
     return bool(stripped) and not stripped.startswith("#")
 
 
+class _RepeatedKey(Exception):
+    def __init__(self, key: str, first_line: int, second_line: int) -> None:
+        super().__init__(key)
+        self.key, self.first_line, self.second_line = key, first_line, second_line
+
+
+class _StrictLoader(yaml.SafeLoader):
+    """与 yaml.safe_load 相同,只是同一张表里同一个键写了两次时报错,而不是悄悄只留后一个。"""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: dict[Any, int] = {}
+        for key_node, _value in node.value:
+            if not isinstance(key_node, yaml.ScalarNode):
+                continue
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue  # `<<: *别的条目` 是合并,不是键
+            key = self.construct_object(key_node)
+            line = key_node.start_mark.line + 1
+            if key in seen:
+                raise _RepeatedKey(str(key_node.value), seen[key], line)
+            seen[key] = line
+        return super().construct_mapping(node, deep=deep)
+
+
+def _load_yaml(text: str) -> Any:
+    loader = _StrictLoader(text)
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
 def _parse_config(text: str) -> dict[str, Any]:
     """解析模型配置的文本,并确认是认识的结构(最外层是映射,models 下面也是映射)。"""
     try:
-        data = yaml.safe_load(text) if text.strip() else None
+        data = _load_yaml(text) if text.strip() else None
     except yaml.YAMLError as exc:
         raise RegisterError(f"模型配置文件不是合法的 YAML:{exc}") from exc
+    except _RepeatedKey as exc:
+        raise RegisterError(
+            f"模型配置文件里 {exc.key} 写了两次(第 {exc.first_line} 行和第 {exc.second_line} 行),"
+            "服务只会认后一个。先去掉一个(或改名)再登记"
+        ) from exc
     if data is None:
         return {}
     if not isinstance(data, dict) or not isinstance(data.get("models") or {}, dict):
@@ -139,7 +180,8 @@ def update_models_yaml(text: str, name: str, entry: dict[str, Any]) -> tuple[str
     new_lines = render_entry(
         name, entry["path"], entry["version"], entry["classes"], indent=" " * indent
     )
-    key = re.compile(rf"^ {{{indent}}}(['\"]?){re.escape(name)}\1\s*:\s*(#.*)?$")
+    # 键后面可以什么都没有(块写法),也可以直接跟着值(`名字: {path: ...}` 这样写在一行里)
+    key = re.compile(rf"^ {{{indent}}}(['\"]?){re.escape(name)}\1\s*:(\s|$)")
     start = next((i for i in range(top + 1, block_end) if key.match(lines[i])), None)
     replaced = start is not None
     if start is not None:
@@ -157,16 +199,22 @@ def update_models_yaml(text: str, name: str, entry: dict[str, Any]) -> tuple[str
         lines[start:end] = new_lines
     else:
         insert_at = block_end
-        while insert_at > top + 1 and not lines[insert_at - 1].strip():
-            insert_at -= 1
+        while insert_at > top + 1 and (
+            not lines[insert_at - 1].strip() or lines[insert_at - 1].startswith("#")
+        ):
+            insert_at -= 1  # 空行、顶格的注释(多半在介绍后面那一节)留在新条目的后面
         addition = new_lines if insert_at == top + 1 else ["", *new_lines]
         lines[insert_at:insert_at] = addition
 
     result = newline.join(lines) + newline
     try:
-        after = yaml.safe_load(result)
+        after = _load_yaml(result)
     except yaml.YAMLError as exc:
         raise RegisterError(f"改完之后的配置文件解析不了,没有落盘:{exc}") from exc
+    except _RepeatedKey as exc:
+        raise RegisterError(
+            f"模型配置文件里 {exc.key} 的写法这个脚本认不出来(改完之后它出现了两次),没有落盘"
+        ) from exc
     expected = {"path": entry["path"], "version": entry["version"], "classes": entry["classes"]}
     models_before = dict(before.get("models") or {})
     models_after = dict((after or {}).get("models") or {})
@@ -282,6 +330,11 @@ def register_model(
             f"模型名 {name!r} 不合适:只用字母、数字、下划线、短横线和点,且以字母或数字开头"
             "(它会出现在请求的 model 字段和接口路径里)"
         )
+    if version is not None and not _NAME_PATTERN.match(version):
+        raise RegisterError(
+            f"版本号 {version!r} 不合适:只用字母、数字、下划线、短横线和点,且以字母或数字开头"
+            "(它会出现在权重文件名里)"
+        )
     if not weights.is_file():
         raise RegisterError(f"找不到权重文件:{weights}")
     if not classes:
@@ -300,14 +353,39 @@ def register_model(
         source_for_backup = None
 
     existing = (_parse_config(text).get("models") or {}).get(name)
-    existing_version = str(existing.get("version")) if isinstance(existing, dict) else None
+    existing_version: str | None = None
+    if isinstance(existing, dict) and existing.get("version") is not None:
+        existing_version = str(existing["version"])
     if isinstance(existing, dict) and existing.get("kind", "yolo") != "yolo":
         raise RegisterError(
             f"{name} 现在登记的是另一种模型(kind: {existing.get('kind')}),换一个名字登记"
         )
-    final_version = version or next_version(existing_version)
 
-    target = store / f"{name}-{final_version}{weights.suffix or '.pt'}"
+    def stored_as(candidate: str) -> Path:
+        return store / f"{name}-{candidate}{weights.suffix or '.pt'}"
+
+    def taken(candidate: str) -> bool:
+        """这个版本号的权重文件已经在了,而且是另一份权重。"""
+        there = stored_as(candidate)
+        return there.is_file() and not filecmp.cmp(there, weights, shallow=False)
+
+    skipped: list[str] = []
+    if version is not None:
+        final_version = version
+        if taken(final_version):
+            raise RegisterError(
+                f"{stored_as(final_version)} 已经在了,内容和这次要登记的权重不一样。"
+                "一个版本号对应一份权重:同一个版本号换了权重,旧的那份就没了,服务也不会重新加载"
+                "(它按「路径 + 版本号」判断模型换没换)。换一个版本号(--version),"
+                "或者不写 --version 自动取下一个"
+            )
+    else:
+        final_version = next_version(existing_version)
+        while taken(final_version):  # 回退过的话,后面的版本号可能还留着权重:不盖掉它
+            skipped.append(final_version)
+            final_version = next_version(final_version)
+
+    target = stored_as(final_version)
     entry = {"path": target.as_posix(), "version": final_version, "classes": classes}
     new_text, replaced = update_models_yaml(text, name, entry)  # 先确认配置改得了,再动文件
 
@@ -329,6 +407,7 @@ def register_model(
         config_path=config_path,
         replaced=replaced,
         backup_path=backup,
+        skipped=tuple(skipped),
     )
 
 
@@ -342,13 +421,16 @@ def notify_service(
         request.add_header("X-API-Key", api_key)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            body: dict[str, Any] = json.loads(response.read().decode("utf-8"))
-            return body
+            body = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
         raise RegisterError(f"服务返回 {exc.code}:{detail}") from exc
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise RegisterError(f"连不上服务({url}):{exc}") from exc
+    if not isinstance(body, dict) or not isinstance(body.get("models"), list):
+        # 地址指到了别的服务,或者中间隔着一层会改写返回内容的网关
+        raise RegisterError(f"{url} 返回的不是本服务的格式(应该有一个 models 列表)")
+    return body
 
 
 def announce(
@@ -366,6 +448,11 @@ def announce(
         + (f"(原文件备份在 {done.backup_path})" if done.backup_path else "")
     )
     print("  类别:" + ", ".join(f"{index}={label}" for index, label in sorted(classes.items())))
+    if done.skipped:
+        print(
+            f"  版本号跳过了 {'、'.join(done.skipped)}:{done.weights_path.parent} 里已经有"
+            "这些版本的权重(另一份),没有动它们"
+        )
 
     if not notify:
         print("\n服务正在运行的话,让它重新读取配置(不用重启):")

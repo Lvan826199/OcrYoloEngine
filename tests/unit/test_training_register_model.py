@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import shutil
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -114,6 +116,76 @@ def test_explicit_version_and_classes_from_the_command_line(workspace):
     assert "没法自动加一" in again.stdout and "--version" in again.stdout
 
 
+def test_an_existing_version_is_never_overwritten_with_different_weights(workspace):
+    """版本号是用来区分不同权重的。同一个版本号换了权重:旧权重没了(说好留着方便回退),而且服务
+    按「路径 + 版本号」判断模型换没换,重新读取配置之后它用的还是内存里的旧权重。"""
+    args = ("--weights", "best.pt", "--name", "game_a", "--classes", "a,b", "--version", "v1")
+    assert _register(workspace, *args).returncode == 0
+    config = workspace / "configs" / "models.yaml"
+    stored = workspace / "models_store" / "game_a-v1.pt"
+    before = config.read_text(encoding="utf-8")
+
+    same = _register(workspace, *args)  # 同一份权重再登记一次:什么都没变,不算错
+    assert same.returncode == 0, same.stdout
+    assert config.read_text(encoding="utf-8") == before
+
+    (workspace / "best.pt").write_bytes(b"weights of another run")
+    refused = _register(workspace, *args)
+
+    assert refused.returncode == 1, refused.stdout
+    assert "game_a-v1.pt 已经在了,内容和这次要登记的权重不一样" in refused.stdout
+    assert "--version" in refused.stdout
+    assert stored.read_bytes() == b"weights of the first training run"
+    assert config.read_text(encoding="utf-8") == before
+
+
+def test_automatic_version_skips_a_number_whose_weights_are_already_there(workspace):
+    """回退过的情况:配置里是 v1,models_store 里还留着以前登记的 v2。自动取号不能把它盖掉。"""
+    args = ("--weights", "best.pt", "--name", "game_a", "--classes", "a")
+    assert _register(workspace, *args).returncode == 0
+    store = workspace / "models_store"
+    (store / "game_a-v2.pt").write_bytes(b"the v2 that was rolled back")
+    (workspace / "best.pt").write_bytes(b"weights of the third run")
+
+    done = _register(workspace, *args)
+
+    assert done.returncode == 0, done.stdout
+    assert "已更新模型 game_a(版本 v3)" in done.stdout
+    assert "v2" in done.stdout and "跳过" in done.stdout
+    assert (store / "game_a-v2.pt").read_bytes() == b"the v2 that was rolled back"
+    assert (store / "game_a-v3.pt").read_bytes() == b"weights of the third run"
+    assert _specs(workspace)["game_a"].version == "v3"
+
+
+def test_entry_without_a_version_is_updated_starting_from_v1(workspace):
+    config = workspace / "configs" / "models.yaml"
+    config.write_text("models:\n  game_a:\n    path: hand_written.pt\n", encoding="utf-8")
+
+    done = _register(workspace, "--weights", "best.pt", "--name", "game_a", "--classes", "a")
+
+    assert done.returncode == 0, done.stdout
+    assert "已更新模型 game_a(版本 v1)" in done.stdout
+
+
+@pytest.mark.parametrize("name", ["null", "123", "on", "1.10", "007", "True"])
+def test_names_that_yaml_would_read_as_something_else(workspace, name):
+    """这些名字合乎命名规则,可 YAML 会把它们当成空值、数字、布尔。以前登记不上,报的是
+    「改完之后重新读取,这个模型的条目与预期不一致」。"""
+    done = _register(workspace, "--weights", "best.pt", "--name", name, "--classes", "a")
+
+    assert done.returncode == 0, done.stdout
+    spec = _specs(workspace)[name]  # 服务读到的名字和登记的一样
+    assert (spec.name, spec.path, spec.version) == (name, f"models_store/{name}-v1.pt", "v1")
+
+    again = _register(workspace, "--weights", "best.pt", "--name", name, "--classes", "a,b")
+    assert again.returncode == 0, again.stdout
+    assert f"已更新模型 {name}(版本 v2)" in again.stdout  # 认得出这是已有的条目:就地更新
+    spec = _specs(workspace)[name]
+    assert (spec.version, spec.classes) == ("v2", {0: "a", 1: "b"})
+    text = (workspace / "configs" / "models.yaml").read_text(encoding="utf-8")
+    assert text.count(f"  '{name}':\n") == 1, "条目只应该有一份"
+
+
 def test_custom_config_and_store_locations(workspace):
     done = _register(
         workspace,
@@ -152,6 +224,16 @@ def test_custom_config_and_store_locations(workspace):
             ["--weights", "best.pt", "--name", "yolov8s-world", "--classes", "a"],
             "现在登记的是另一种模型(kind: yolo_world)",
         ),
+        # 版本号会出现在权重文件名里:带斜杠的以前直接崩溃(FileNotFoundError)
+        (
+            ["--weights", "best.pt", "--name", "m", "--classes", "a", "--version", "2026/01"],
+            "版本号 '2026/01' 不合适",
+        ),
+        (
+            ["--weights", "best.pt", "--name", "m", "--classes", "a", "--version", "..\\v1"],
+            "不合适",
+        ),
+        (["--weights", "best.pt", "--name", "m", "--classes", "a", "--version", " "], "不合适"),
     ],
 )
 def test_refused_registrations_change_nothing(workspace, args, expected):
@@ -282,6 +364,53 @@ def test_update_appends_inside_the_models_block_before_other_top_level_keys():
     )
 
 
+def test_update_replaces_an_entry_written_on_one_line():
+    """手写的配置常把一个模型写成一行:`game_a: {path: ..., version: ...}`。以前认不出这是
+    已有的条目,在文件末尾又追加了一份——同一个名字出现两次。"""
+    for existing in (
+        "  game_a: {path: old.pt, version: v0, classes: {0: x}}   # 手写的\n",
+        "  game_a: {path: old.pt,\n           version: v0}\n",
+        "  'game_a': {path: old.pt}\n",
+        "  game_a: null\n",
+    ):
+        text = "models:\n  first: {path: a.pt}\n" + existing + "  last:\n    path: z.pt\n"
+
+        result, replaced = _update(text)
+
+        assert replaced is True, existing
+        assert result == (
+            "models:\n  first: {path: a.pt}\n"
+            "  game_a:\n    path: models_store/game_a-v1.pt\n    version: v1\n"
+            "    classes:\n      0: boss\n      1: coin\n"
+            "  last:\n    path: z.pt\n"
+        ), existing
+
+
+def test_update_refuses_a_file_that_names_a_model_twice():
+    text = (
+        "models:\n  game_a:\n    path: a.pt\n  other:\n    path: o.pt\n  game_a:\n    path: b.pt\n"
+    )
+    tool = load_tool("register_model")
+
+    with pytest.raises(tool.RegisterError, match="game_a.*写了两次"):
+        tool.update_models_yaml(text, "new_one", ENTRY)
+
+
+def test_update_appends_before_comments_that_introduce_the_next_section():
+    text = "models:\n  first:\n    path: a.pt\n\n# ---- 以下是其他设置 ----\nsettings:\n  x: 1\n"
+
+    result, replaced = _update(text)
+
+    assert replaced is False
+    assert result == (
+        "models:\n  first:\n    path: a.pt\n"
+        "\n"
+        "  game_a:\n    path: models_store/game_a-v1.pt\n    version: v1\n"
+        "    classes:\n      0: boss\n      1: coin\n"
+        "\n# ---- 以下是其他设置 ----\nsettings:\n  x: 1\n"
+    )
+
+
 def test_update_follows_the_indentation_and_quoting_of_the_file():
     four_spaces = "models:\n    first:\n        path: a.pt\n"
     result, _ = _update(four_spaces)
@@ -375,4 +504,36 @@ def test_notify_failure_is_reported_but_the_registration_stands(workspace):
     assert done.returncode == 2, done.stdout
     assert "登记已完成,但通知服务失败" in done.stdout
     assert "curl -X POST http://127.0.0.1:9/v1/models/reload-config" in done.stdout
+    assert "game_a" in _specs(workspace)
+
+
+@pytest.mark.parametrize("body", [b"[1, 2]", b"null", b'{"models": 3}', b"not json at all"])
+def test_notify_answer_in_an_unexpected_shape_is_reported_not_crashed(workspace, body):
+    """--notify 指到了别的服务(或者中间隔着一层网关):返回的不是预期的格式。以前直接崩溃
+    (AttributeError: 'list' object has no attribute 'get')。"""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        done = _register(
+            *(workspace, "--weights", "best.pt", "--name", "game_a", "--classes", "a"),
+            *("--notify", f"http://127.0.0.1:{server.server_port}"),
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "Traceback" not in done.stdout + done.stderr
+    assert "登记已完成" in done.stdout
     assert "game_a" in _specs(workspace)
