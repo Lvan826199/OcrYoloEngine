@@ -81,6 +81,9 @@ def run_recognition(
     # 结果缓存守卫(外挂,不改核心计算):仅在缓存开启且非 off、非 debug 时生效。
     cache_on = ctx.settings.result_cache_size > 0 and req.cache != "off" and not req.debug
     key = compute_cache_key(raw, req) if cache_on else None
+    # 记下此刻缓存清空过几次:算的过程中资产变了(换模型、换模板,缓存随之清空),
+    # 这次的结果是按变之前的资产算的,写入时不算数。
+    generation = ctx.cache.generation() if cache_on else 0
     # 读:仅 auto 模式读缓存(refresh 强制重算)。缓存键只依赖原始字节与请求参数,
     # 所以查缓存放在图像解码之前——命中时省掉整图解码(命中路径上最贵的一步)。
     if cache_on and key is not None and req.cache == "auto":
@@ -148,7 +151,9 @@ def run_recognition(
     # 写:auto/refresh 均在算完后写入(off 时 cache_on 为 False,完全绕过)。
     if cache_on and key is not None:
         metrics.cache_event("miss")
-        ctx.cache.set(key, CachedResult(method_results, [full_w, full_h], merged))
+        ctx.cache.set(
+            key, CachedResult(method_results, [full_w, full_h], merged), generation=generation
+        )
 
     return RecognizeResponse(
         request_id=request_id,

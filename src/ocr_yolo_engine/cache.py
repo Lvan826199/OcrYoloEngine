@@ -28,20 +28,29 @@ class CachedResult:
 
 
 class ResultCache(Protocol):
-    """结果缓存协议:实现需保证线程安全。"""
+    """结果缓存协议:实现需保证线程安全。
 
+    generation() 是「清空过几次」。资产变了(换模型、换模板)服务会清空缓存;但清空的那一刻
+    可能有请求正算到一半——它用的是变之前的资产,算完再写进来就成了一条不会被清掉的旧结果。
+    所以算之前先记下 generation(),写入时带上:两者对不上(这期间清空过),这次写入不算数。
+    """
+
+    def generation(self) -> int: ...
     def get(self, key: str) -> CachedResult | None: ...
-    def set(self, key: str, value: CachedResult) -> None: ...
+    def set(self, key: str, value: CachedResult, generation: int | None = None) -> None: ...
     def clear(self) -> None: ...
 
 
 class NullResultCache:
     """关闭态缓存:get 恒 None、set/clear 为空操作。默认即此实现,核心零影响。"""
 
+    def generation(self) -> int:
+        return 0
+
     def get(self, key: str) -> CachedResult | None:
         return None
 
-    def set(self, key: str, value: CachedResult) -> None:
+    def set(self, key: str, value: CachedResult, generation: int | None = None) -> None:
         return None
 
     def clear(self) -> None:
@@ -63,6 +72,7 @@ class LruResultCache:
         # key -> (存入时刻(单调时钟), 值)
         self._store: OrderedDict[str, tuple[float, CachedResult]] = OrderedDict()
         self._lock = threading.Lock()
+        self._generation = 0  # 清空过几次
 
     def _expired(self, stored_at: float) -> bool:
         return self._ttl_s > 0 and (time.monotonic() - stored_at) >= self._ttl_s
@@ -80,8 +90,15 @@ class LruResultCache:
             self._store.move_to_end(key)
             return value
 
-    def set(self, key: str, value: CachedResult) -> None:
+    def generation(self) -> int:
         with self._lock:
+            return self._generation
+
+    def set(self, key: str, value: CachedResult, generation: int | None = None) -> None:
+        """存入一条结果。带了 generation 而这期间缓存清空过,就不存(见 ResultCache 的说明)。"""
+        with self._lock:
+            if generation is not None and generation != self._generation:
+                return
             self._store[key] = (time.monotonic(), value)
             self._store.move_to_end(key)
             while len(self._store) > self._maxsize:
@@ -90,6 +107,7 @@ class LruResultCache:
     def clear(self) -> None:
         with self._lock:
             self._store.clear()
+            self._generation += 1
 
 
 def compute_cache_key(image_bytes: bytes, req: RecognizeRequest) -> str:

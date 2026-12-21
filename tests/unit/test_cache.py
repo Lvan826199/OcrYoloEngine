@@ -64,6 +64,36 @@ def test_lru_clear():
     assert c.get("b") is None
 
 
+def test_lru_does_not_keep_a_result_computed_before_the_last_clear():
+    """算结果之前记下「清空过几次」,写入时带上:这期间清空过,说明资产变了,这次写入不算数。"""
+    c = LruResultCache(maxsize=4)
+    started = c.generation()
+    c.clear()  # 结果还在算,资产变了
+
+    c.set("a", _make_result(), generation=started)
+
+    assert c.get("a") is None
+    fresh = _make_result(2)
+    c.set("a", fresh, generation=c.generation())
+    assert c.get("a") is fresh
+
+
+def test_lru_set_without_a_generation_always_stores():
+    c = LruResultCache(maxsize=4)
+    c.clear()
+    v = _make_result()
+    c.set("a", v)
+    assert c.get("a") is v
+
+
+def test_null_cache_has_a_generation_too():
+    c = NullResultCache()
+    started = c.generation()
+    c.clear()
+    c.set("k", _make_result(), generation=started)
+    assert c.get("k") is None
+
+
 def test_lru_ttl_expiry():
     # 极小 ttl + 真实 sleep:存入后睡过期窗口,命中视为 miss。
     c = LruResultCache(maxsize=4, ttl_s=1)

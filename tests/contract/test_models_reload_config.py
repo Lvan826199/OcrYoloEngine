@@ -216,6 +216,39 @@ def test_listing_models_never_fails_while_the_config_is_being_replaced(config):
     assert client.get("/v1/models").status_code == 200
 
 
+def test_a_result_computed_before_the_cache_was_cleared_is_not_kept(config):
+    """请求算到一半时资产变了、缓存被清空:这次的结果是按变之前的资产算的,不能再留进缓存。
+
+    留下的话,之后同一张图的请求会一直拿到旧模型算出来的结果(默认不过期)。
+    """
+    client = _client(config, result_cache_size=16)
+    ctx = client.app.state.ctx
+    template = ctx.recognizers["template"]
+    real_infer = template.infer
+    calls: list[int] = []
+
+    def infer_then_assets_change(image, infer_ctx):
+        detections = real_infer(image, infer_ctx)
+        calls.append(1)
+        if len(calls) == 1:  # 第一次识别刚算完、还没写缓存:这时资产变了
+            config.write_text(TWO_MODELS, encoding="utf-8")
+            body = reload_models_config_of(ctx)
+            assert body["status"] == "reloaded"
+        return detections
+
+    template.infer = infer_then_assets_change
+
+    assert _match(client) == "MISS"
+    assert _match(client) == "MISS", "清空之前开始算的结果被留在了缓存里"
+    assert _match(client) == "HIT"
+    assert len(calls) == 2
+
+
+def reload_models_config_of(ctx) -> dict:
+    """在同一份服务上下文上走一遍重读配置的接口(另起一个客户端,等同于另一个调用方)。"""
+    return TestClient(create_app(ctx=ctx)).post("/v1/models/reload-config").json()
+
+
 # ---------------------------------------------------------------------------
 # 真实的服务进程 + 真实的登记脚本
 # ---------------------------------------------------------------------------
