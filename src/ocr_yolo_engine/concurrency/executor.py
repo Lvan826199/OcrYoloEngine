@@ -57,6 +57,8 @@ class InferenceExecutor:
         max_concurrency:同一个 model_key 最多同时执行几个任务。不传时由 serialize 决定:
         True = 1 个(底层引擎非线程安全),False = 不限(任务自身线程安全,如模板匹配)。
         """
+        if self._closed:
+            raise self._closing_error()
         if not self._slots.acquire(blocking=False):
             raise EngineError(
                 ErrorCode.OVERLOADED, "服务繁忙,请稍后重试", details={"retry_after": 1}

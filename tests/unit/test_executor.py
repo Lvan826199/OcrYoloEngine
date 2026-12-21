@@ -247,9 +247,10 @@ def test_request_waiting_for_model_turn_times_out_and_returns_slot():
     # 槽位共 2 个:第一个 A 仍占 1 个;超时的那个必须已归还,别的模型才能继续用。
     assert ex.submit("B", lambda: 3) == 3
 
-    release.set()
+    # 第一个请求自己也在 0.2 秒后超时返回;它的任务还在跑(僵尸),A 的轮次仍被它占着。
     holder.join(5)
-    assert first_error == [ErrorCode.TIMEOUT]  # 第一个请求自己也早已超时(0.2 秒)
+    assert first_error == [ErrorCode.TIMEOUT]
+    release.set()
     # A 的任务真正结束后,轮次归还,新的 A 请求恢复正常。
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
@@ -295,6 +296,13 @@ def test_requests_pending_at_shutdown_get_clean_503():
     time.sleep(0.2)  # 两个请求各自进入排队位置
 
     ex.shutdown()
+    # 关停之后才来的请求:立刻被拒,不会再去排队等模型轮次(A 此刻还被占着)。
+    started = time.perf_counter()
+    with pytest.raises(EngineError) as ei:
+        ex.submit("A", lambda: 3)
+    assert ei.value.code is ErrorCode.OVERLOADED
+    assert time.perf_counter() - started < 1.0
+
     release.set()
     holder.join(5)
     waiting_for_turn.join(5)
