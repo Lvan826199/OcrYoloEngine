@@ -54,3 +54,17 @@ jobs:
             echo "CPU 核数: $(nproc)"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 仅手动触发时跑、仅记录:量 OCR 放进独立工作进程(OYE_OCR_WORKERS)前后的差距,
+      # 结果写进本次运行的摘要页。夜间定时不跑(要多花两三分钟)。
+      - name: OCR 进程隔离基准(仅手动触发,仅记录)
+        if: always() && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          {
+            echo '### OCR 进程隔离基准(scripts/bench_ocr_isolation.py)'
+            echo '```'
+            uv run python scripts/bench_ocr_isolation.py --workers 0,1,2 --seconds 8 2>&1 | tail -20
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

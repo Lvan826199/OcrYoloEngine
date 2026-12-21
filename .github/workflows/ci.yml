@@ -22,3 +22,20 @@ jobs:
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           bash scripts/check.sh
+
+  # Windows 有专属的代码路径(DLL 搜索目录、子进程的启动方式、路径与换行),默认测试在这里再跑一遍。
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 uv
+        shell: pwsh
+        run: irm https://astral.sh/uv/install.ps1 | iex
+
+      - name: 默认测试(Windows)
+        shell: pwsh
+        run: |
+          $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+          uv sync --extra dev
+          uv run pytest -q
