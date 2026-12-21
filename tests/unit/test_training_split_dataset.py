@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
+import random
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -280,7 +283,73 @@ def test_plan_keeps_every_class_on_both_sides_when_possible():
         assert sorted(train + val) == sorted(name for name, _ in common + rare + lonely)
         assert len({"rare_a", "rare_b"} & set(train)) == 1, f"seed={seed}"
         assert len({"rare_a", "rare_b"} & set(val)) == 1, f"seed={seed}"
+        assert "lonely" in train, f"seed={seed}: 只有一张图的类别要留在训练集(放验证集就学不到了)"
         assert 7 <= len(val) <= 10, f"seed={seed}: 验证集 {len(val)} 张"
 
     assert tool.plan_split(common, 0.2, 3) == tool.plan_split(list(reversed(common)), 0.2, 3)
     assert tool.plan_split([("a", {0}), ("b", {0})], 0.01, 0) in ((["a"], ["b"]), (["b"], ["a"]))
+
+
+def test_plan_never_takes_a_class_away_from_training():
+    """为了让验证集也有某个类别而「挪一张过去」时不能顾此失彼:挪的那张图上还有别的类别,
+    挪走之后训练集可能就没有那个类别了。以前 2 万个随机的小数据集里有 742 个是这样——类别明明
+    不止一张图,训练集里却一张都没有。"""
+    tool = load_tool("split_dataset")
+
+    for trial in range(3000):
+        rng = random.Random(trial)
+        items = [
+            (f"i{index}", {cls for cls in range(3) if rng.random() < 0.4})
+            for index in range(rng.randint(3, 8))
+        ]
+        classes = dict(items)
+
+        train, val = tool.plan_split(items, 0.2, trial)
+
+        assert sorted(train + val) == sorted(classes) and train and val, f"trial={trial}"
+        images_with = Counter(cls for _, found in items for cls in found)
+        for cls, count in images_with.items():
+            if count >= 2:
+                assert any(cls in classes[name] for name in train), (
+                    f"trial={trial}: 类别 {cls} 有 {count} 张图,训练集里却没有:"
+                    f"{items} → {train} / {val}"
+                )
+        # 验证集不为了凑类别越挪越大:超出比例的话,里面的每一张都得是某个类别在验证集里的独苗
+        wanted = min(max(round(len(items) * 0.2), 1), len(items) - 1)
+        in_val = Counter(cls for name in val for cls in classes[name])
+        spare = [name for name in val if all(in_val[cls] >= 2 for cls in classes[name])]
+        assert len(val) <= wanted or not spare, f"trial={trial}: {items} → 验证集 {val}"
+        # 验证集里缺的类别数,不比穷举所有分法(训练集一个类别都不缺的那些)能做到的多
+        fewest = _fewest_classes_missing_from_validation(classes)
+        if fewest is not None:
+            missing = sum(1 for cls, count in images_with.items() if count >= 2 and not in_val[cls])
+            assert missing == fewest, f"trial={trial}: {items} → {train} / {val}"
+
+
+def _fewest_classes_missing_from_validation(classes: dict[str, set[int]]) -> int | None:
+    """穷举所有分法:训练集一个类别都不缺的前提下,验证集最少缺几个「不止一张图」的类别。
+    没有哪种分法能让训练集不缺类别时返回 None。"""
+    every = set().union(*classes.values())
+    several = [cls for cls in every if sum(cls in found for found in classes.values()) >= 2]
+    fewest: int | None = None
+    for size in range(1, len(classes)):
+        for val in itertools.combinations(classes, size):
+            train = [name for name in classes if name not in val]
+            if set().union(*(classes[name] for name in train)) != every:
+                continue
+            missing = sum(1 for cls in several if not any(cls in classes[name] for name in val))
+            fewest = missing if fewest is None else min(fewest, missing)
+    return fewest
+
+
+def test_plan_keeps_the_validation_set_small_on_a_tiny_dataset():
+    """5 张图按 0.2 划分:以前验证集能有 3 张(训练集只剩 2 张)。"""
+    tool = load_tool("split_dataset")
+    items = [("i0", {0, 2}), ("i1", {0, 1}), ("i2", {2}), ("i3", set()), ("i4", set())]
+    classes = dict(items)
+
+    for seed in range(20):
+        train, val = tool.plan_split(items, 0.2, seed)
+
+        assert len(val) == 1, f"seed={seed}: 验证集 {val}"
+        assert {cls for name in train for cls in classes[name]} == {0, 1, 2}, f"seed={seed}"

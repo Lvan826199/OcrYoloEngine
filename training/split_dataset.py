@@ -26,6 +26,7 @@ import argparse
 import random
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 
 from _common import list_images, make_stdout_safe, write_data_yaml
@@ -70,8 +71,15 @@ def plan_split(
 ) -> tuple[list[str], list[str]]:
     """决定哪些图进训练集、哪些进验证集。items 是(图片名, 这张图里出现的类别)。
 
-    先按种子打乱、按比例切开;然后尽量让每个类别在两边都出现——某个类别只落在一边、
-    而它不止出现在一张图里时,挪一张过去。同样的输入和种子,结果永远相同。
+    先按种子打乱、按比例切开——每个类别两边本来就都有的话,到这里就结束了。否则再调整:
+
+    1. 训练集里不能缺类别(缺了就学不到):某个类别的图全落在验证集时,挪一张回训练集。
+       所以只出现在一张图里的类别,那张图一定在训练集;
+    2. 验证集里尽量每个类别都有(没有就评估不了它):缺的从训练集挪一张过去,但只挪
+       「挪走之后训练集一个类别都不少」的图;没有这样的图,就和验证集里的某一张对换;
+    3. 张数往比例上找补,同样只挪「挪走之后那一边一个类别都不少」的图。
+
+    同样的输入和种子,结果永远相同。
     """
     ordered = sorted(items, key=lambda item: item[0])
     random.Random(seed).shuffle(ordered)
@@ -81,18 +89,81 @@ def plan_split(
         val_count = min(max(val_count, 1), total - 1)
     val = ordered[:val_count]
     train = ordered[val_count:]
+    Item = tuple[str, set[int]]
+    in_train = Counter(cls for _, classes in train for cls in classes)
+    in_val = Counter(cls for _, classes in val for cls in classes)
 
-    def holders(group: list[tuple[str, set[int]]], cls: int) -> list[tuple[str, set[int]]]:
-        return [item for item in group if cls in item[1]]
+    def to_train(item: Item) -> None:
+        val.remove(item)
+        train.append(item)
+        in_val.subtract(item[1])
+        in_train.update(item[1])
 
-    every_class = sorted(set().union(*(classes for _, classes in ordered))) if ordered else []
+    def to_val(item: Item) -> None:
+        train.remove(item)
+        val.append(item)
+        in_train.subtract(item[1])
+        in_val.update(item[1])
+
+    def spare(item: Item, here: Counter[int]) -> bool:
+        """这张图挪走之后,它所在的那一边一个类别都不少。"""
+        return all(here[cls] >= 2 for cls in item[1])
+
+    def cost(item: Item, here: Counter[int]) -> int:
+        """这张图挪走之后,它所在的那一边少几个类别。"""
+        return sum(1 for cls in item[1] if here[cls] == 1)
+
+    every_class = sorted(in_train.keys() | in_val.keys())
     for cls in every_class:
-        for short, rich in ((val, train), (train, val)):
-            # 一边没有这个类别、另一边不止一张图有:挪一张过去(挪走之后原来那边仍然有)
-            if not holders(short, cls) and len(holders(rich, cls)) >= 2:
-                moved = holders(rich, cls)[0]
-                rich.remove(moved)
-                short.append(moved)
+        if in_train[cls] == 0:
+            to_train(min((item for item in val if cls in item[1]), key=lambda i: cost(i, in_val)))
+
+    def gain(item: Item, leaving: Item | None = None) -> int:
+        """item 进验证集(同时 leaving 离开验证集)之后,验证集里多出几个类别。"""
+        gone = leaving[1] if leaving else set()
+        added = sum(1 for cls in item[1] if in_val[cls] == 0)
+        lost = sum(1 for cls in gone if in_val[cls] == 1 and cls not in item[1])
+        return added - lost
+
+    def exchange(cls: int) -> tuple[Item, Item] | None:
+        """没有能直接挪的图时,和验证集换一张:训练集一个类别都不少,验证集的类别变多。"""
+        best: tuple[int, Item, Item] | None = None
+        for item in train:
+            if cls not in item[1]:
+                continue
+            for other in val:
+                kept = all(in_train[c] >= 2 or c in other[1] for c in item[1])
+                if kept and gain(item, other) > (best[0] if best else 0):
+                    best = (gain(item, other), item, other)
+        return (best[1], best[2]) if best else None
+
+    changed = True
+    while changed:  # 每调整一次,验证集里的类别至少多一个,所以最多调整「类别数」次
+        changed = False
+        for cls in every_class:
+            if in_val[cls] > 0:
+                continue
+            movable = [item for item in train if cls in item[1] and spare(item, in_train)]
+            if movable:  # 一张图能补上的类别越多越好,验证集就不用挪进来太多张
+                to_val(max(movable, key=gain))
+                changed = True
+            elif (pair := exchange(cls)) is not None:
+                to_train(pair[1])
+                to_val(pair[0])
+                changed = True
+    while len(val) > val_count:
+        extra = next((item for item in reversed(val) if spare(item, in_val)), None)
+        if extra is None:
+            break
+        to_train(extra)
+    while len(val) < val_count:
+        extra = next((item for item in train if spare(item, in_train)), None)
+        if extra is None:
+            break
+        to_val(extra)
+    if not val and len(train) >= 2:
+        # 每张图都是某个类别唯一的一张:验证集又不能空着,挑训练集损失最小的那张
+        to_val(min(train, key=lambda i: cost(i, in_train)))
     return sorted(name for name, _ in train), sorted(name for name, _ in val)
 
 
