@@ -654,55 +654,51 @@ def test_ocr_worker_threads_real(tmp_path):
     assert tuned["self_check_texts"] == default["self_check_texts"]
 
 
-def test_ocr_worker_threads_through_service_real(capfd):
-    """经服务装配走一遍:OYE_OCR_WORKERS=1 + OYE_OCR_WORKER_THREADS=2。工作进程的日志(与服务
-    进程同一种 JSON 格式,在 stderr)里能看到线程数配置的结论——生效或回退,结果与进程内一致。"""
+@pytest.mark.parametrize("ocr_workers", ["0", "1"])
+def test_service_logs_survive_real_ocr_load(tmp_path, ocr_workers):
+    """真实服务进程 + 真实 PaddleOCR:加载 paddle 之后,服务自己的 INFO 日志还在。
+
+    paddlepaddle 2.6(Windows 的锁定版本)在导入时把根日志器的级别改成 WARNING。OCR 在服务
+    进程内(0)时,受影响的是访问日志——OCR 请求本身和之后的请求都必须有记录;OCR 在工作进程里
+    (1,并配了 2 个推理线程)时,工作进程加载引擎后打的结论(线程数配置生效还是回退)必须能在
+    服务日志里看到。
+    """
     pytest.importorskip("paddleocr")
-    import json
+    import base64
     import sys
 
-    from ocr_yolo_engine.pipeline_runner import run_recognition
-    from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
-    from ocr_yolo_engine.service.deps import build_ocr_recognizer
-    from ocr_yolo_engine.settings import Settings
+    from tests.fixtures.http_service import FIXTURES, ServiceProcess
 
-    in_process = _pipeline_ctx({"ocr": OcrRecognizer()})
-    host = build_ocr_recognizer(Settings(ocr_workers=1, ocr_worker_threads=2, device="cpu"))
-    isolated = _pipeline_ctx({"ocr": host})
-    _, req = _race_fixture_request(methods=["ocr"], conf_threshold=0.5)
+    service = ServiceProcess(
+        tmp_path, {"OYE_OCR_WORKERS": ocr_workers, "OYE_OCR_WORKER_THREADS": "2"}
+    )
+    image = base64.b64encode((FIXTURES / "game_race.jpg").read_bytes()).decode()
     try:
-        try:
-            expected = run_recognition(in_process, req).method_results["ocr"].detections
-        except Exception as exc:  # noqa: BLE001 - 模型下载/联网失败时优雅跳过
-            pytest.skip(f"无法获取 PaddleOCR 模型:{exc}")
-        capfd.readouterr()  # 只看工作进程从这里开始打的日志
-        got = run_recognition(isolated, req).method_results["ocr"].detections
+        service.wait_ready()
+        assert service.request("GET", "/ready")[0] == 200
+        status, body = service.request("POST", "/v1/ocr", {"base64": image})
+        if status != 200:
+            pytest.skip(f"无法获取 PaddleOCR 模型:{str(body)[:300]}")
+        assert len(body["method_results"]["ocr"]["detections"]) >= 3
+        assert service.request("GET", "/ready")[0] == 200
     finally:
-        in_process.close()
-        isolated.close()
+        service.stop()
 
-    assert [d.text for d in got] == [d.text for d in expected]
-    for det, want in zip(got, expected, strict=True):
-        assert abs(det.confidence - want.confidence) < 1e-3
-        assert all(abs(a - b) < 1.0 for a, b in zip(det.bbox, want.bbox, strict=True))
+    assert service.access_log() == [("/ready", 200), ("/v1/ocr", 200), ("/ready", 200)]
 
-    records = []
-    for line in capfd.readouterr().err.splitlines():
-        if line.startswith("{"):
-            try:
-                records.append(json.loads(line))
-            except ValueError:
-                continue
-    messages = [
-        (r["level"], r["message"])
-        for r in records
-        if r.get("logger") == "ocr_yolo_engine.recognizers.ocr"
+    engine_log = [
+        (record["level"], record["message"])
+        for record in service.log_records()
+        if record.get("logger") == "ocr_yolo_engine.recognizers.ocr"
     ]
-    applied = [m for level, m in messages if level == "INFO" and "已配置为 2" in m]
-    fell_back = [m for level, m in messages if level == "WARNING" and "已回退到默认配置" in m]
-    assert len(applied) + len(fell_back) == 1, f"应恰有一条线程数配置的结论:{messages}"
-    if sys.platform.startswith("linux"):
-        assert applied, f"Linux 上线程数配置应生效:{messages}"
+    applied = [m for level, m in engine_log if level == "INFO" and "已配置为 2" in m]
+    fell_back = [m for level, m in engine_log if level == "WARNING" and "已回退到默认配置" in m]
+    if ocr_workers == "0":
+        assert not applied and not fell_back, "线程数配置只对 OCR 工作进程有效"
+    else:
+        assert len(applied) + len(fell_back) == 1, f"应恰有一条线程数配置的结论:{engine_log}"
+        if sys.platform.startswith("linux"):
+            assert applied, f"Linux 上线程数配置应生效:{engine_log}"
 
 
 @pytest.mark.parametrize("ocr_workers", ["0", "1"])

@@ -65,3 +65,7 @@ def setup_logging(level: int = logging.INFO) -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(level)
+    # 本项目的日志级别单独钉在自己的命名空间上,不跟着根日志器走:第三方库会在导入时改根日志器
+    # 的级别(paddlepaddle 2.6 的 paddle.distributed 把它设成 WARNING),否则第一次 OCR 请求之后
+    # 访问日志等 INFO 记录就全没了。
+    logging.getLogger("ocr_yolo_engine").setLevel(level)

@@ -1,5 +1,8 @@
 import json
 import logging
+import subprocess
+import sys
+import textwrap
 
 from ocr_yolo_engine.observability.logging import (
     JsonFormatter,
@@ -67,3 +70,42 @@ def test_json_formatter_includes_caller():
         from ocr_yolo_engine.observability.logging import _caller
 
         _caller.reset(token)
+
+
+def test_service_info_logs_survive_third_party_changing_root_level():
+    """第三方库在导入时改了根日志器的级别,服务自己的 INFO 日志(访问日志等)不能因此消失。
+
+    paddlepaddle 2.6 就是这么做的:paddle.distributed.utils.log_utils.get_logger 的默认名字是
+    "root",几个模块在导入时用它把根日志器设成 WARNING——服务第一次处理 OCR 请求之后,访问日志
+    就再也不出现了。这里在全新的进程里逐行照做它的操作(默认测试环境不装 paddle),真实 paddle
+    上的兜底见 tests/smoke 的 test_service_logs_survive_real_ocr_load。
+    """
+    script = textwrap.dedent(
+        """
+        import logging
+
+        from ocr_yolo_engine.observability.logging import setup_logging
+
+        setup_logging()
+        access = logging.getLogger("ocr_yolo_engine.access")
+        access.info("before")
+
+        root = logging.getLogger("root")  # paddle 的 get_logger(log_level, name="root")
+        root.propagate = False
+        root.setLevel(logging.WARNING)
+
+        access.info("after")
+        logging.getLogger("ocr_yolo_engine.recognizers.ocr").info("loaded")
+        """
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60
+    )
+
+    assert done.returncode == 0, done.stderr
+    records = [json.loads(line) for line in done.stderr.splitlines() if line.startswith("{")]
+    assert [(r["level"], r["message"]) for r in records] == [
+        ("INFO", "before"),
+        ("INFO", "after"),
+        ("INFO", "loaded"),
+    ]
