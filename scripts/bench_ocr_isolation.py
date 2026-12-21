@@ -11,7 +11,8 @@ PaddleOCR 推理期间几乎全程占着 GIL。OCR 留在服务进程内时,同�
 2. OCR 单独跑:1 / 2 / 4 路并发的每秒完成数与延迟(文字少的赛车截图),外加一张文字多的
    菜单截图的单路延迟;
 3. 混合:2 路 OCR 不停地发,同时发模板匹配请求——看模板匹配被拖慢多少;
-4. 跑完后服务进程与单个 OCR 工作进程各占多少内存(Windows 上不量)。
+4. 跑完后服务进程与单个 OCR 工作进程各占多少内存(Windows 上不量);
+5. 配了线程数的,当前 paddle 构建是否真的支持(不支持时服务会自动按不配置处理)。
 
 配置写成「进程数」或「进程数x线程数」:0 = OCR 在服务进程内;2 = 2 个工作进程、不配线程数;
 2x2 = 2 个工作进程、每个 2 个推理线程。
@@ -150,6 +151,25 @@ class _Service:
                 child = rss_kb / 1024
         return own, child
 
+    def threads_applied(self) -> float:
+        """线程数配置的结论(取自服务日志):1 = 生效,0 = 当前 paddle 不支持而回退,nan = 没配置。"""
+        self._log.flush()
+        text = Path(self._log.name).read_text(encoding="utf-8", errors="replace")
+        for line in text.splitlines():
+            if not line.startswith("{"):
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if record.get("logger") != "ocr_yolo_engine.recognizers.ocr":
+                continue
+            if "已配置为" in record.get("message", ""):
+                return 1.0
+            if "已回退到默认配置" in record.get("message", ""):
+                return 0.0
+        return math.nan
+
     def stop(self) -> None:
         self._proc.terminate()
         try:
@@ -260,6 +280,7 @@ def _measure(config: str, args: argparse.Namespace, workdir: Path) -> dict[str, 
             result["ocr_mixed_rps"] = (len(mixed[1]) + len(mixed[2])) / wall
             result["service_mb"], worker_mb = service.memory_mb()
             result["worker_mb"] = worker_mb if ocr_workers else math.nan
+            result["threads_applied"] = service.threads_applied()
             return result
     finally:
         service.stop()
@@ -345,6 +366,7 @@ def main() -> int:
         ("文字多的图 1 路 中位延迟", "ocr_dense_p50", ".0f"),
         ("服务进程内存 MB", "service_mb", ".0f"),
         ("单个 OCR 工作进程内存 MB", "worker_mb", ".0f"),
+        ("线程数配置生效(1 是 0 否)", "threads_applied", ".0f"),
     ]
     for label, key, fmt in rows:
         # 中文字符占两格:按显示宽度补齐,列才能对齐。
