@@ -97,6 +97,63 @@
 - **修法**:新增 `console.make_stdout_safe()`,写不出的字符改为 `\uXXXX` 转义输出(不改变原有的输出编码,免得中文 Windows 上按系统代码页读输出的调用方乱码);`ocr-yolo infer` 的 JSON 在编码容不下时整体退回 ASCII 转义写法,仍是合法 JSON、内容不丢。`cli.main`、`scripts/` 与 `training/` 的入口都接入(`training/` 用目录内自带的 `_common.py`,不引用服务代码)。
 - **验证**:`tests/unit/test_console_encoding.py` 5 个用例,用 `PYTHONIOENCODING=ascii` 的真实子进程在任何平台上复现(先红:5 个全是 `UnicodeEncodeError`;后绿)。Windows 流水线默认测试通过(344 passed, 4 skipped)。
 
+### 超限的图先完整解码、再被拒绝
+
+- **现象**:一张 137 KB 的单色 PNG(12000×12000)发给服务,返回 `413 IMAGE_TOO_LARGE` 之前先花 872 ms,进程峰值内存 50 → 853 MB。6000×6000 的单色图存成 WebP 只有 1.4 KB、GIF 27 KB、JPEG 2000 0.6 KB,解码分别让内存涨到 271 / 501 / 572 MB。刚超上限的 4097×4096 PNG(16 KB)也要先占 97 MB。
+- **根因**:`pipeline_runner` 先 `decode_image_bytes` 再 `enforce_limits`,分辨率上限在解码之后才比较。解码前只有字节上限,而文件大小与解码内存没有固定关系。
+- **修法**:新增 `image/probe.py`,只读文件头取出声明的宽高(PNG / JPEG / BMP / GIF / WebP);`decode_image_bytes(data, max_pixels=...)` 先按声明的尺寸校验,超限直接抛 `IMAGE_TOO_LARGE`(`details.pixels` 是声明的像素数),解码之后再按实际尺寸复核一次。`enforce_limits` 没有调用方了,删除。
+- **验证**:`tests/unit/test_image_probe.py`(各格式各种编码变体的尺寸与真实解码结果逐一对照;文件头被随机改坏时,放行的文件解出的像素数不超过预检读到的)、`tests/unit/test_input_limits.py`、`tests/contract/test_input_limits_contract.py`。实测同一张 12000×12000 的 PNG:拒绝耗时 0 ms,内存 48 → 48 MB。
+
+### 解码器抛异常、空文件:调用方收到一段纯文本的 500
+
+- **现象**:文件头声明 40000×40000 的 PNG(0.2 KB)、空的上传文件,服务返回 `500 Internal Server Error` 纯文本,没有 `error_code`,也没有 `request_id`。
+- **根因**:声明的像素数超过 OpenCV 自己的上限(2^30)时 `cv2.imdecode` 抛 `cv2.error`,空缓冲区同样抛异常;`decode_image_bytes` 只处理了「返回空」这一种失败。另外,任何没被预料到的异常都会原样冒到 ASGI 服务器,由它回一段纯文本。
+- **修法**:`decode_image_bytes` 把空内容、`cv2.error` 都转成 `EngineError`(解码器因为尺寸拒绝的归 `IMAGE_TOO_LARGE`,其余归 `INVALID_IMAGE`)。请求上下文中间件兜住所有未预期的异常:完整堆栈写进服务日志,调用方收到统一的 `500 INTERNAL` 错误体(带 `request_id`,不带内部细节)。
+- **验证**:契约测试 `test_resolution_beyond_the_decoder_limit_returns_413_not_500`、`test_empty_upload_returns_400`、`test_unexpected_error_returns_unified_500`(实现之前这三种情况得到的都是纯文本 500)。
+
+### 上传的模板图没有分辨率上限
+
+- **现象**:`POST /v1/templates` 上传一张超过 `OYE_MAX_IMAGE_PIXELS` 的图,返回 200,登记成功。
+- **根因**:`ManagedTemplateRegistry.save_template` 直接 `cv2.imdecode`,只看「能不能解码」。
+- **修法**:注册表接收 `max_image_pixels` 与 `allow_unchecked_formats`(由 `build_context` 从配置传入),`save_template` 改走 `decode_image_bytes`;解不出来时仍是「模板图无法解码」,`details.reason` 说明具体原因。
+- **验证**:契约测试 `test_template_upload_with_oversized_resolution_returns_413`(实现之前返回 200)、`test_template_upload_refuses_unchecked_formats_with_the_reason`;单元测试 `test_template_upload_is_limited_like_request_images`、`test_build_context_limits_uploaded_template_resolution`。
+
+### 请求体没有总大小上限
+
+- **现象**:向真实服务分块发送 100 MiB 的 JSON,服务进程内存 62 → 441 MB(0.7 秒);300 MiB 时 62 → 1176 MB(2.4 秒)。全部收完之后才返回 413。声明 `Content-Length: 10 GB` 而不发数据的请求一直挂着。
+- **根因**:请求体由框架整个读进内存再交给路由,字节上限在那之后才比较。
+- **修法**:新增纯 ASGI 中间件 `service/body_limit.py`。上限由 `OYE_MAX_IMAGE_BYTES` 推出(base64 膨胀 4/3 + 1 MiB,默认约 14.3 MiB)。带 `Content-Length` 且超限的不交给应用;分块传输边收边数,超限即止;`Expect: 100-continue` 的直接答复。答复之前先把请求体读掉丢弃(最多读上限的 8 倍)。
+- **为什么要读掉**:客户端带 `Connection: close` 时(Nginx 转发给上游默认如此),不读掉就答复,客户端 8 次里 8 次得到的是连接被重置(`BrokenPipeError`)而不是 413;读掉之后 8 次都收到 413。httptools 与 h11 两种 HTTP 实现结果相同。
+- **验证**:`tests/unit/test_body_limit.py`(真实 ASGI 调用:边界、两条路径、答复之后丢弃应用的响应、应用已经开始答复时让它发完)、`tests/contract/test_input_limits_service.py`(真实服务进程 + 真实套接字:分块超限、带长度超限、拒绝之后连接仍可复用、声明 10 GB 不发数据、`Expect: 100-continue`、恰好等于上限的图照常识别、服务日志里没有错误)。实测 300 MiB 的请求体:内存 62 → 78 MB,0.1 秒返回 413。
+
+### 上传的文件、本地路径的文件先整个读进内存再比上限
+
+- **现象**:超过字节上限的上传文件与本地文件,先被完整读进内存,然后才返回 413。
+- **根因**:`await file.read()` / `Path.read_bytes()` 之后才调 `enforce_byte_limit`。
+- **修法**:`routes.read_upload` 先看分段解析时已经统计好的文件大小,超限不读;拿不到大小时最多读「上限 + 1」字节。`read_path_bytes` 先 `os.path.getsize`,再最多读「上限 + 1」字节(文件大小报得不对的特殊文件也不会被整个读进来)。
+- **验证**:`test_oversized_upload_is_rejected_without_reading_it`、`test_oversized_file_is_rejected_without_reading_it`、Linux 专属的 `test_file_whose_reported_size_is_wrong_is_still_not_read_whole`(`/proc` 下的文件大小报 0)。
+
+### 改坏一个字节的 PNG 让解码器占 2 GB 内存
+
+- **现象**:一个 105 字节的 PNG(宽高正常,IDAT 块的长度字段写成 2 GB)交给 `cv2.imdecode`:返回空,但耗时 1 秒,进程峰值内存 28 → 2077 MB。把真实 PNG 随机改坏,每 2 万次里总有几次把内存顶到几百 MB 到 3 GB 以上。分辨率上限、OpenCV 自己的像素上限都不起作用(图像尺寸是正常的)。
+- **根因**:OpenCV 4.13 的 PNG 读取器对 IDAT / fdAT / PLTE / tRNS / tEXt 五种块,按块头声明的长度先分配内存、再去读数据(逐种实测:声明 300 MB 就涨 300 MB;其余块类型有它自己的块大小上限,不受影响)。
+- **修法**:`probe._png` 逐块核对,任何一个块声明的长度超出文件里剩下的字节数就不交给解码器,返回 `INVALID_IMAGE`。这不会误拒:截断的 PNG 无论截在哪里,OpenCV 本来也解不出来。
+- **验证**:`tests/unit/test_decode_memory.py`——每个样本在全新进程里解码,看进程峰值内存。`test_files_that_lie_about_their_inner_sizes_never_reach_the_decoder`(9 个样本,内存涨幅 < 64 MB)、对照用例 `test_the_same_tricks_do_blow_up_an_unguarded_decoder`(同样的样本直接交给 OpenCV,内存涨 200 MB 以上)、`test_random_corruption_cannot_make_the_decoder_grab_memory`(21 种真实小图各随机改坏 400 次)。另用不入库的脚本做过大规模探索:同样的 21 种小图,两轮共 690 万个随机改坏的样本经 `decode_image_bytes` 解码,0 次崩溃,进程峰值内存最多涨 32 MB;对照(同样的改法不加检查直接交给 OpenCV):动画 PNG 在 3000 次以内段错误,普通 PNG 的内存涨到 4100 MB 以上。
+
+### 帧数据损坏的动画 PNG 让服务进程直接退出
+
+- **现象**:随机改坏动画 PNG 的探索中,解码进程不时无声无息地消失,退出码 139(段错误)。最小化之后的触发条件:默认图像不属于动画(动画的第一帧存在 fdAT 块里),且这一帧的像素数据解不出来。确定性的构造办法:把这一帧里某一行的「滤波类型」字节改成非法值,文件结构、各块的长度与校验和都保持正确——`cv2.imdecode` 3 次必现 3 次;随手改坏这个 fdAT 里的一个字节,抽查的 25 个位置里有 7 个会崩。同样的损坏放在别处不会崩:坏的是 IDAT、坏的是第二帧、或者是普通 PNG,结果只是「解不出来」或照常解出第一帧。段错误不是异常,捕获不了——在服务里就是整个进程退出。
+- **根因**:OpenCV 读动画帧的代码在帧数据解不出来时访问了已失效的内存。上游有同类问题的记录(opencv/opencv#27744,报告于 4.12.0);本项目锁定的 4.13.0.92 上仍能触发。
+- **修法**:`probe.png_without_animation` 在解码之前去掉 acTL / fcTL / fdAT 三种动画块,剩下的是一张普通 PNG(它的默认图像),不再走读动画帧的那段代码。标准的动画 PNG 第一帧就是默认图像,结果与原来逐像素相同;默认图像不属于动画的少数文件,结果从「动画第一帧」变为「默认图像」。
+- **验证**:`test_animated_png_that_crashes_the_decoder_is_decoded_as_a_still_image`(真实子进程,原先会崩的样本现在解出默认图像;去掉这步处理,子进程就崩溃、用例失败)、对照用例 `test_the_same_animated_png_does_crash_an_unguarded_decoder`(同一个样本直接交给 OpenCV,进程确实崩溃;它会留下一份系统崩溃报告,所以默认跳过,设 `OYE_DEMONSTRATE_DECODER_CRASH=1` 才运行)、`test_animated_png_is_decoded_as_its_default_image`(解码入口解出的是默认图像而不是动画第一帧)、`test_animated_png_is_reduced_to_its_default_image`(不透明、半透明、随机透明度三种,与 OpenCV 解出的第一帧逐像素相同)、`test_animated_png_with_a_separate_default_image_yields_the_default_image`。
+
+### 0.4 KB 的 TIFF 让解码器占 1 GB:默认不再解码核对不了的格式
+
+- **现象**:一个 0.4 KB 的 TIFF(图像 16×16,瓦片尺寸声明成 16000×16000,几乎不含数据)交给 `cv2.imdecode`:返回空,耗时约 490 ms,进程峰值内存 28 → 1005 MB。设了 `OPENCV_IO_MAX_IMAGE_PIXELS` 也一样。
+- **根因**:TIFF 解码器按声明的瓦片尺寸分配缓冲区,与图像尺寸无关。JPEG 2000、AVIF 等格式也各有一批这样的字段,没法在不理解格式的前提下提前核对。
+- **修法**:`decode_image_bytes` 默认只解码核对得了的五种格式(PNG / JPEG / BMP / GIF / WebP),其他格式返回 `400 INVALID_IMAGE`「不支持的图片格式」,`details.accepted_formats` 列出接受的格式。新配置 `OYE_ALLOW_UNCHECKED_IMAGE_FORMATS`(默认 `false`)可以放开;放开之后由 OpenCV 自己的像素上限兜底——`ocr-yolo serve` / `mcp` 在加载 OpenCV 之前把 `OPENCV_IO_MAX_IMAGE_PIXELS` 设成与 `OYE_MAX_IMAGE_PIXELS` 相同(已经设了的不覆盖)。**这是行为变更**:此前 TIFF 等格式能识别。取舍见 ADR 0014。
+- **验证**:`test_formats_that_cannot_be_checked_are_not_decoded_by_default`、契约测试 `test_formats_that_cannot_be_checked_return_400_by_default` 与 `test_unchecked_formats_can_be_allowed_and_the_decoder_limit_is_reported_as_413`;真实服务进程 `test_serve_caps_the_decoder_for_formats_it_is_told_to_accept`、真实 MCP 进程 `test_mcp_process_caps_the_decoder_like_the_http_service`;`test_other_formats_cannot_hide_behind_an_accepted_signature`(其他格式换上这五种格式的签名,OpenCV 也解不出来)。
+
 ### 核实后不成立
 
 - **MCP stdio 模式下 PaddleOCR 的日志污染协议通道**(计划第 5 项):用真实的 `ocr-yolo mcp` 进程 + 真实 PaddleOCR 实测,`OYE_OCR_WORKERS` 为 0 和 1 时标准输出上都没有协议以外的内容(MCP SDK 接管了标准输出,PaddleOCR 的日志落在 stderr)。不需要改代码;新增的两个真实模型冒烟用例与一个默认用例(`test_mcp_stdio_process.py`)把这一点守住,Linux 与 Windows 流水线都通过。
@@ -108,6 +165,12 @@
 - **在服务进程内提供 OCR 线程数配置**:服务进程先加载了 torch(Windows 上的 DLL 顺序要求),实测这种情况下线程数配置白占 CPU 不提速;只在工作进程里提供。
 - **工作进程推理中途退出时自动重试**:推理可能已经产生副作用,也可能正是这张图让它崩的;本次请求返回 `INTERNAL`,下一个请求用新进程。只有「请求还没送达就失联」才换一个重发。
 - **改掉服务进程「先加载 torch」的顺序**:它在 Linux 上让 PaddleOCR 多用了核,属于意外得来的好处,但改顺序有 Windows 上 DLL 加载失败的已知风险(2026-07-24 批次),不动。
+- **引入 Pillow 在解码前读尺寸**:多一个基础依赖;而且两套解析器对同一个文件的理解不一致的地方,恰恰就是漏洞。五种格式的文件头自己读,与 OpenCV 的真实解码结果逐一对照。
+- **给 TIFF / JPEG 2000 / AVIF 等写结构核对**:格式复杂,「按声明的数字分配内存」的字段很多,写不全;截图场景用不到这些格式。默认不解码,需要的部署自己放开并承担风险。
+- **把图片解码放进独立进程并限制内存**:能兜住一切格式,但要常驻解码进程、每张图跨进程传一次,三个平台限制内存的机制各不相同。对截图识别来说代价与收益不相称。
+- **上限以内的图解码所占的内存**:4096×4096 的 PNG 解码这一步约 100 MB,属于正常开销;由 `OYE_MAX_IMAGE_PIXELS`、并发数与容器内存上限共同约束(部署文档 7.1)。
+- **请求体发得极慢的连接**:服务自己不设请求体读取超时,由反向代理处理(部署文档 7.1 给了 Nginx 的写法)。
+- **被请求体上限拒绝的请求不计入 `/metrics`**:`/metrics` 的请求计数是按识别方式统计的,还没进入识别流程就被拒绝的请求(401、422、上传超限)本来就都不在里面;这些请求在访问日志里有记录。
 
 ---
 
