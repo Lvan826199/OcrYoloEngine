@@ -9,11 +9,12 @@ echo "==> uv sync (dev, inexact)"
 # (exact 模式会把本地全量依赖环境清掉;CI 从干净环境开始,两种模式等价)。
 uv sync --extra dev --inexact
 
+# training/ 与 scripts/ 不是包、不进 mypy 与覆盖率,但同样按一套规则检查与格式化
 echo "==> ruff check"
-uv run ruff check src tests
+uv run ruff check src tests training scripts
 
 echo "==> ruff format --check"
-uv run ruff format --check src tests
+uv run ruff format --check src tests training scripts
 
 echo "==> mypy"
 uv run mypy
