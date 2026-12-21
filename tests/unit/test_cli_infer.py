@@ -250,6 +250,7 @@ def test_the_installed_command_behaves_the_same(workspace):
 
 
 _CHATTY_RECOGNIZER = """
+import ctypes
 import logging
 import os
 import sys
@@ -258,11 +259,13 @@ from ocr_yolo_engine import cli
 from ocr_yolo_engine.recognizers.template import TemplateRecognizer
 
 real_infer = TemplateRecognizer.infer
+c_library = ctypes.CDLL("ucrtbase" if os.name == "nt" else None)  # C 运行库:C 扩展的 printf 走它
 
 
 def chatty_infer(self, image, ctx):
     print("noise: print")
     os.write(1, b"noise: file descriptor 1" + os.linesep.encode())
+    c_library.puts(b"noise: C library buffer")
     library = logging.getLogger("chatty-library")
     library.addHandler(logging.StreamHandler(sys.stdout))
     library.warning("noise: logging handler bound to standard output")
@@ -279,10 +282,12 @@ def test_only_the_result_goes_to_standard_output(workspace):
 
     真实的例子是 PaddleOCR:加载时往标准输出打一行参数、每次识别再打三行耗时,`ocr-yolo infer`
     的结果因此不是合法 JSON(第一次使用下载模型时还有下载提示)。默认测试环境不装 PaddleOCR,
-    这里给**真实的模板识别器**包一层:识别之前先用库常见的三种方式往标准输出各写一行
-    (print、直接写 1 号文件描述符、识别时才建的写标准输出的日志处理器——PaddleOCR 是这一种),
-    再照常做真实的模板匹配。被测的命令行与匹配都是真实的;真实 PaddleOCR 上的兜底见
-    tests/smoke/ 的 test_cli_infer_with_real_ocr_prints_only_the_result。
+    这里给**真实的模板识别器**包一层:识别之前先用库常见的四种方式往标准输出各写一行
+    (print、直接写 1 号文件描述符、识别时才建的写标准输出的日志处理器——PaddleOCR 是这一种、
+    C 运行库的 puts——C 扩展的 printf 走的就是它,输出接着管道时先攒在 C 运行库自己的缓冲区里,
+    不冲掉的话要等进程退出才写出去,正好落在结果后面),再照常做真实的模板匹配。
+    被测的命令行与匹配都是真实的;真实 PaddleOCR 上的兜底见 tests/smoke/ 的
+    test_cli_infer_with_real_ocr_prints_only_the_result。
     """
     root = Path(__file__).resolve().parents[2]
     script = workspace / "chatty_cli.py"
@@ -309,6 +314,11 @@ def test_only_the_result_goes_to_standard_output(workspace):
 
     assert done.returncode == 0, done.stderr
     assert _centers(done.stdout)[0] == pytest.approx([106, 66], abs=1)
-    for noise in ("noise: print", "noise: file descriptor 1", "noise: logging handler"):
+    for noise in (
+        "noise: print",
+        "noise: file descriptor 1",
+        "noise: logging handler",
+        "noise: C library buffer",
+    ):
         assert noise in done.stderr
         assert noise not in done.stdout

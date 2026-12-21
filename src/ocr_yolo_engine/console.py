@@ -83,9 +83,13 @@ def library_output_to_stderr() -> Iterator[None]:
     - 这期间才建的、写标准输出的日志处理器(PaddleOCR 是这一种):它记下的是建它时的
       `sys.stdout`,同样靠换名字——换回去之后它仍然写标准错误;
     - 绕过 Python、直接写 1 号文件描述符的(C 扩展、子进程):把 1 号文件描述符也指向标准错误。
+      C 扩展多半用 printf,输出接着管道或文件时先攒在 C 运行库自己的缓冲区里,所以改道前后
+      各冲一次——不冲的话,这期间攒的要等进程退出才写出去,那时 1 号文件描述符已经指回
+      标准输出,正好落在结果后面。
     """
     original = sys.stdout
     _flush(original)
+    _flush_c_library()  # 之前攒下的:趁 1 号文件描述符还指着标准输出写出去
     saved_fd = _point_stdout_fd_at_stderr()
     sys.stdout = sys.stderr
     try:
@@ -93,6 +97,7 @@ def library_output_to_stderr() -> Iterator[None]:
     finally:
         _flush(sys.stderr)
         _flush(original)  # 这期间有人拿着原来的对象写过:趁文件描述符还指着标准错误写出去
+        _flush_c_library()  # 这期间攒在 C 运行库里的:同样趁现在写出去
         sys.stdout = original
         _restore_stdout_fd(saved_fd)
 
@@ -101,6 +106,21 @@ def _flush(stream: Any) -> None:
     try:
         stream.flush()
     except (AttributeError, OSError, ValueError):
+        pass
+
+
+def _flush_c_library() -> None:
+    """让 C 运行库把它攒着的输出写出去(Python 的 flush 管不到它)。做不到就算了。
+
+    管得到的是进程共用的那一份 C 运行库(Windows 上是 ucrtbase,Python 自己和绝大多数扩展用的
+    都是它);自带一份运行库的扩展、关掉了与 C 同步的 C++ 流,各有各的缓冲区,够不着。
+    """
+    import ctypes  # 只有 ocr-yolo infer 用得到,不让别的命令为它多花启动时间
+
+    try:
+        library = ctypes.CDLL("ucrtbase" if os.name == "nt" else None)
+        library.fflush(None)  # 参数是空指针:冲掉所有输出流
+    except (OSError, AttributeError):
         pass
 
 

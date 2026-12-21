@@ -175,6 +175,31 @@ def test_output_encoding_changed_by_a_library_is_put_back(tmp_path):
     assert done.stderr.splitlines() == [_escaped("出错说明")]
 
 
+_C_LIBRARY_BUFFER_PROBE = """
+import ctypes
+import os
+
+from ocr_yolo_engine.console import library_output_to_stderr
+
+c_library = ctypes.CDLL("ucrtbase" if os.name == "nt" else None)
+c_library.puts(b"before")
+with library_output_to_stderr():
+    c_library.puts(b"during")
+print("after")
+"""
+
+
+def test_output_buffered_inside_the_c_library_goes_where_it_was_written(tmp_path):
+    """C 扩展用 printf / puts 写标准输出,输出接着管道或文件时先攒在 C 运行库自己的缓冲区里,
+    Python 的 flush 管不到。改道前后各冲一次:改道之前写的留在标准输出,改道期间写的去标准错误。
+    不冲的话,两行都要等进程退出才写出去——那时标准输出已经恢复,全落在结果后面。"""
+    done = _run(["-c", _C_LIBRARY_BUFFER_PROBE], tmp_path)
+
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert done.stdout.splitlines() == [b"before", b"after"]
+    assert done.stderr.splitlines() == [b"during"]
+
+
 _KEEP_ENCODING_TWO_THREADS_PROBE = """
 import sys
 import threading
