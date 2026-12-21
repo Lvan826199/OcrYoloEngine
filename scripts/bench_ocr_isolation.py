@@ -37,6 +37,8 @@ from pathlib import Path
 import cv2
 import httpx
 
+from ocr_yolo_engine.console import make_stdout_safe
+
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 # 模板匹配场景:菜单截图等比放大到 1920x1080,模板从放大后的图上现裁(同 bench_http.py)。
 MENU_BUTTON = (662, 348, 96, 112)
@@ -191,6 +193,7 @@ def _measure(ocr_workers: int, args: argparse.Namespace, workdir: Path) -> dict[
 
 
 def main() -> int:
+    make_stdout_safe()
     parser = argparse.ArgumentParser(description="OCR 进程隔离基准(真实服务 + 真实 PaddleOCR)")
     parser.add_argument("--workers", default="0,1,2", help="要对比的 OYE_OCR_WORKERS 取值,逗号分隔")
     parser.add_argument("--seconds", type=float, default=15.0, help="每一项持续多少秒")

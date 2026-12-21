@@ -12,13 +12,13 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 import tempfile
 
 import cv2
 
+from ocr_yolo_engine.console import make_stdout_safe, print_json
 from ocr_yolo_engine.recognizers.base import InferContext
 
 # 草稿默认容差(像素),与 fixtures README 的起步值一致;入库前人工审定。
@@ -128,6 +128,7 @@ def gen_template(scene_bgr, crop: tuple[int, int, int, int], name: str) -> list[
 
 
 def main() -> int:
+    make_stdout_safe()
     parser = argparse.ArgumentParser(description="对样例图跑真实识别,生成 expected.json 草稿")
     parser.add_argument("scene", help="样例图路径(tests/fixtures/ 下)")
     parser.add_argument("--ocr", action="store_true", help="生成 OCR 期望(需 paddleocr)")
@@ -178,7 +179,7 @@ def main() -> int:
         ),
         "expectations": expectations,
     }
-    print(json.dumps(draft, ensure_ascii=False, indent=2))
+    print_json(draft)
     return 0
 
 

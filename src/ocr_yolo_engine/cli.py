@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
+
+from ocr_yolo_engine.console import make_stdout_safe, print_json
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -90,7 +91,7 @@ def _cmd_infer(args: argparse.Namespace) -> int:
         conf_threshold=args.conf,
     )
     resp = run_recognition(ctx, req)
-    print(json.dumps(resp.model_dump(), ensure_ascii=False, indent=2))
+    print_json(resp.model_dump())
     ctx.close()
     return 0
 
@@ -122,6 +123,7 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    make_stdout_safe()  # 帮助与提示都是中文:输出编码写不出时转义,不能因此崩掉
     args = build_parser().parse_args(argv if argv is not None else sys.argv[1:])
     if args.command == "serve":
         return _cmd_serve(args)

@@ -5,8 +5,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from _common import make_stdout_safe
+
 
 def main() -> None:
+    make_stdout_safe()
     parser = argparse.ArgumentParser(description="训练 YOLO 模型")
     parser.add_argument("--data", required=True, help="数据集 yaml 路径")
     parser.add_argument("--weights", default="yolov8n.pt", help="预训练权重")

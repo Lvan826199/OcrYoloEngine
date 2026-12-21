@@ -17,6 +17,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from _common import make_stdout_safe
 
 NAMES = {0: "enemy", 1: "coin"}
 
@@ -92,6 +93,7 @@ def generate(out: Path, train: int, val: int, imgsz: int, seed: int) -> None:
 
 
 def main() -> None:
+    make_stdout_safe()
     parser = argparse.ArgumentParser(description="生成 YOLO demo 数据集(合成游戏风格)")
     parser.add_argument("--out", default="training/demo_dataset", help="输出目录")
     parser.add_argument("--train", type=int, default=40, help="训练集张数")

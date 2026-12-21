@@ -36,6 +36,7 @@ import uvicorn
 
 from ocr_yolo_engine.cache import LruResultCache, NullResultCache
 from ocr_yolo_engine.concurrency.executor import InferenceExecutor
+from ocr_yolo_engine.console import make_stdout_safe
 from ocr_yolo_engine.models.registry import ModelRegistry
 from ocr_yolo_engine.recognizers.template import TemplateRecognizer
 from ocr_yolo_engine.recognizers.yolo import load_model_for_spec
@@ -140,6 +141,7 @@ def _load_test(send: Callable[[], object], clients: int, total: int) -> tuple[fl
 
 
 def main() -> int:
+    make_stdout_safe()
     parser = argparse.ArgumentParser(description="HTTP 端到端基准(真实服务 + 真实截图)")
     parser.add_argument("--size", default="1920x1080", help="场景分辨率 宽x高,默认 1920x1080")
     parser.add_argument("--rounds", type=int, default=9, help="单请求延迟每项重复次数,取中位数")

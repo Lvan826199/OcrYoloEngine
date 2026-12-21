@@ -28,6 +28,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ocr_yolo_engine.console import make_stdout_safe
 from ocr_yolo_engine.errors import EngineError
 from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
 from ocr_yolo_engine.recognizers.base import InferContext
@@ -124,6 +125,7 @@ def _template_work(tmp: str) -> Callable[[], object]:
 
 
 def main() -> int:
+    make_stdout_safe()
     parser = argparse.ArgumentParser(description="诊断:识别推理期间是否一直占着 GIL")
     parser.add_argument("--methods", default="ocr,template", help="逗号分隔:ocr / yolo / template")
     parser.add_argument(

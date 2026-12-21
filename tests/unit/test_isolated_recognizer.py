@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import multiprocessing
 import os
 import signal
@@ -614,6 +615,7 @@ def test_cannot_spawn_reports_clear_error(tmp_path, template_path):
     script.write_text(
         textwrap.dedent(
             f"""
+            import json
             import multiprocessing
             import cv2
             from ocr_yolo_engine.errors import EngineError
@@ -629,9 +631,9 @@ def test_cannot_spawn_reports_clear_error(tmp_path, template_path):
                 ctx = InferContext(conf_threshold=0.5, templates=["{TEMPLATE_NAME}"])
                 try:
                     host.infer(scene, ctx)
-                    queue.put("没有报错")
+                    queue.put(["no error raised", "", -1])
                 except EngineError as exc:
-                    queue.put(f"{{exc.code.value}}|{{exc.message}}|{{host.stats()['alive']}}")
+                    queue.put([exc.code.value, exc.message, host.stats()["alive"]])
                 finally:
                     host.close()
 
@@ -640,7 +642,7 @@ def test_cannot_spawn_reports_clear_error(tmp_path, template_path):
                 queue = context.Queue()
                 daemon = context.Process(target=inside_daemon, args=(queue,), daemon=True)
                 daemon.start()
-                print(queue.get(timeout=60), flush=True)
+                print(json.dumps(queue.get(timeout=60)), flush=True)  # 纯 ASCII,不受输出编码影响
                 daemon.join(10)
             """
         ),
@@ -651,7 +653,7 @@ def test_cannot_spawn_reports_clear_error(tmp_path, template_path):
     )
 
     assert done.returncode == 0, done.stderr
-    code, message, alive = done.stdout.strip().split("|")
+    code, message, alive = json.loads(done.stdout)
     assert code == "INTERNAL"
     assert "工作进程无法启动" in message
-    assert alive == "0"
+    assert alive == 0

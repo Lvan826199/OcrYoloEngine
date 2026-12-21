@@ -20,6 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ocr_yolo_engine.console import make_stdout_safe
 from ocr_yolo_engine.recognizers.base import InferContext
 from ocr_yolo_engine.recognizers.template import TemplateRecognizer, default_parallelism
 from ocr_yolo_engine.templates.store import TemplateSpec, TemplateStore
@@ -86,6 +87,7 @@ def _median_ms(fn: Callable[[], object], rounds: int) -> float:
 
 
 def main() -> int:
+    make_stdout_safe()
     parser = argparse.ArgumentParser(description="模板匹配基准(真实样例图,前后对比)")
     parser.add_argument("--size", default="1920x1080", help="场景分辨率 宽x高,默认 1920x1080")
     parser.add_argument("--rounds", type=int, default=7, help="每项重复次数,取中位数")
