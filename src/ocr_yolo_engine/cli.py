@@ -5,8 +5,13 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from typing import TYPE_CHECKING, cast
 
-from ocr_yolo_engine.console import make_stdout_safe, print_json
+from ocr_yolo_engine.console import library_output_to_stderr, make_stdout_safe, print_json
+from ocr_yolo_engine.errors import ConfigError
+
+if TYPE_CHECKING:
+    from ocr_yolo_engine.schemas import RecognizeRequest
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -20,9 +25,21 @@ def build_parser() -> argparse.ArgumentParser:
     infer = sub.add_parser("infer", help="本地单图推理")
     infer.add_argument("image", help="本地图片路径")
     infer.add_argument("--methods", default="ocr", help="逗号分隔:ocr,yolo,yolo_world,template")
-    infer.add_argument("--model", default=None)
-    infer.add_argument("--templates", default=None, help="逗号分隔模板名")
-    infer.add_argument("--conf", type=float, default=None)
+    infer.add_argument("--model", default=None, help="模型名(用 yolo / yolo_world 时必填)")
+    infer.add_argument("--templates", default=None, help="逗号分隔模板名(用 template 时必填)")
+    infer.add_argument(
+        "--classes",
+        default=None,
+        help="逗号分隔的文字提示词(仅 yolo_world 用;不给则用模型登记的默认提示词)",
+    )
+    infer.add_argument("--conf", type=_conf, default=None, help="置信度门槛,0 到 1 之间")
+    infer.add_argument(
+        "--roi",
+        type=_roi,
+        default=None,
+        metavar="x,y,w,h",
+        help="只识别这一块(左上角坐标 + 宽高,像素);返回的坐标仍是整张图上的坐标",
+    )
 
     mcp = sub.add_parser("mcp", help="以 MCP stdio 服务运行(供 AI Agent 调用)")
     mcp.add_argument(
@@ -33,6 +50,81 @@ def build_parser() -> argparse.ArgumentParser:
         help="允许 image_path 读取的目录白名单,可重复;不配置则拒绝一切路径(只能传 base64)",
     )
     return parser
+
+
+class _UsageError(Exception):
+    """命令行参数之间对不上(如用了 yolo 却没给 --model):说一句话、退出码 2,不给调用栈。"""
+
+
+def _roi(text: str) -> tuple[int, int, int, int]:
+    """--roi 的值。写错由 argparse 按用法错误处理(退出码 2)。"""
+    problem = "--roi 要写成 x,y,w,h 四个整数(左上角坐标 + 宽高,宽高大于 0),如 100,200,300,150"
+    try:
+        x, y, w, h = (int(part) for part in text.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError(problem) from None
+    if x < 0 or y < 0 or w <= 0 or h <= 0:
+        raise argparse.ArgumentTypeError(problem)
+    return x, y, w, h
+
+
+def _conf(text: str) -> float:
+    """--conf 的值。"""
+    problem = "--conf 要是 0 到 1 之间的数,如 0.5"
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(problem) from None
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError(problem)
+    return value
+
+
+def _names(text: str | None) -> list[str] | None:
+    """逗号分隔的名字列表;没给就是 None。"""
+    if text is None:
+        return None
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def build_infer_request(args: argparse.Namespace) -> RecognizeRequest:
+    """把 `ocr-yolo infer` 的参数拼成一次识别请求;参数之间对不上时抛 _UsageError。"""
+    from typing import get_args
+
+    from pydantic import ValidationError
+
+    from ocr_yolo_engine.schemas import ROI, ImageInput, Method, RecognizeRequest
+
+    methods = _names(args.methods) or []
+    known = get_args(Method)
+    if not methods:
+        raise _UsageError(f"--methods 不能为空(可用:{', '.join(known)})")
+    for method in methods:
+        if method not in known:
+            raise _UsageError(
+                f"--methods 里的 {method} 不是可用的识别方式(可用:{', '.join(known)})"
+            )
+    roi = None
+    if args.roi is not None:
+        x, y, w, h = args.roi
+        roi = ROI(x=x, y=y, w=w, h=h)
+    try:
+        return RecognizeRequest(
+            image=ImageInput(path=os.path.realpath(args.image)),
+            methods=cast("list[Method]", methods),  # 上面逐个核对过
+            model=args.model,
+            templates=_names(args.templates),
+            classes=_names(args.classes),
+            conf_threshold=args.conf,
+            roi=roi,
+        )
+    except ValidationError as exc:
+        problems = []
+        for error in exc.errors():
+            where = ".".join(str(part) for part in error["loc"])
+            what = str(error["msg"]).removeprefix("Value error, ")
+            problems.append(f"{where}: {what}" if where else what)
+        raise _UsageError(";".join(problems)) from None
 
 
 def _find_free_port(host: str, start: int, max_tries: int = 10) -> int | None:
@@ -73,6 +165,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     from ocr_yolo_engine.service.app import create_app
 
+    app = create_app()  # 先装配:配置写错在这里就停下,不先打印「打开浏览器」的提示
     port = _find_free_port(args.host, args.port)
     if port is None:
         print(f"端口 {args.port} 起的 10 个端口都被占用，请用 --port 指定其他端口", file=sys.stderr)
@@ -81,35 +174,48 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         print(f"端口 {args.port} 已被占用，自动切换到 {port}")
     browse_host = "localhost" if args.host == "0.0.0.0" else args.host
     print(f"浏览器打开 http://{browse_host}:{port}/docs 查看接口文档")
-    uvicorn.run(create_app(), host=args.host, port=port)
+    uvicorn.run(app, host=args.host, port=port)
     return 0
 
 
 def _cmd_infer(args: argparse.Namespace) -> int:
+    import json
+
+    from ocr_yolo_engine.errors import EngineError
     from ocr_yolo_engine.observability.logging import bind_caller, bind_request_id, new_request_id
     from ocr_yolo_engine.pipeline_runner import run_recognition
-    from ocr_yolo_engine.schemas import ImageInput, RecognizeRequest
     from ocr_yolo_engine.service.deps import build_context
     from ocr_yolo_engine.settings import Settings
 
     bind_request_id(new_request_id())
     bind_caller("cli")
 
+    # 用法上的错误(识别方式写错、用了 yolo 却没给模型名)和识别失败(图片不存在、模型没登记)
+    # 都只说一两行、走标准错误、标准输出留空:调用栈对改命令没有帮助,
+    # 接在后面读 JSON 的程序也不该读到半截内容。没预料到的异常照旧给调用栈。
+    try:
+        req = build_infer_request(args)
+    except _UsageError as exc:
+        print(f"参数有误:{exc}", file=sys.stderr)
+        return 2
+
     root = os.path.dirname(os.path.realpath(args.image)) or "."
-    # 单次推理没有「别的请求」可被拖慢:OCR 一律在本进程内跑,不另起工作进程。
-    ctx = build_context(Settings(allowed_path_roots=[root], ocr_workers=0))
-    methods = [m.strip() for m in args.methods.split(",") if m.strip()]
-    templates = [t.strip() for t in args.templates.split(",")] if args.templates else None
-    req = RecognizeRequest(
-        image=ImageInput(path=os.path.realpath(args.image)),
-        methods=methods,
-        model=args.model,
-        templates=templates,
-        conf_threshold=args.conf,
-    )
-    resp = run_recognition(ctx, req)
+    # 标准输出只留给最后那份结果:加载模型、识别期间底层库自己往标准输出写的东西
+    # (PaddleOCR 的调试输出、下载模型的提示)一律改道去标准错误。
+    with library_output_to_stderr():
+        # 单次推理没有「别的请求」可被拖慢:OCR 一律在本进程内跑,不另起工作进程。
+        ctx = build_context(Settings(allowed_path_roots=[root], ocr_workers=0))
+        try:
+            resp = run_recognition(ctx, req)
+        except EngineError as exc:
+            print(f"识别失败({exc.code.value}):{exc.message}", file=sys.stderr)
+            if exc.details:
+                details = json.dumps(exc.details, ensure_ascii=False, default=str)
+                print(f"  详情:{details}", file=sys.stderr)
+            return 1
+        finally:
+            ctx.close()
     print_json(resp.model_dump())
-    ctx.close()
     return 0
 
 
@@ -142,12 +248,18 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     make_stdout_safe()  # 帮助与提示都是中文:输出编码写不出时转义,不能因此崩掉
     args = build_parser().parse_args(argv if argv is not None else sys.argv[1:])
-    if args.command == "serve":
-        return _cmd_serve(args)
-    if args.command == "infer":
-        return _cmd_infer(args)
-    if args.command == "mcp":
-        return _cmd_mcp(args)
+    try:
+        if args.command == "serve":
+            return _cmd_serve(args)
+        if args.command == "infer":
+            return _cmd_infer(args)
+        if args.command == "mcp":
+            return _cmd_mcp(args)
+    except ConfigError as exc:
+        # 配置文件写错:说清楚错在哪、是哪个文件就够了,调用栈对改配置没有帮助。
+        # 走标准错误:mcp 的标准输出是协议通道。
+        print(f"配置有误,无法启动:{exc}\n  配置文件:{exc.path}", file=sys.stderr)
+        return 2
     return 1
 
 
