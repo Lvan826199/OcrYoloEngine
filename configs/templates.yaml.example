@@ -7,6 +7,9 @@
 #
 # 下面的 demo 模板使用仓库自带的测试图片,安装完就能直接试,不用另外准备。
 # 正式使用时把你自己的图标截图放到 templates_store/ 目录,再在这里登记。
+#
+# 模板名、版本号写的是什么就是什么,不用加引号(on / off / 1.10 / 007 都不会被改写);
+# 同一个名字只能写一次,写了两次服务会报错并指出在哪两行。
 templates:
   demo_block:
     path: tests/fixtures/golden_patch.png

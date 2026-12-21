@@ -350,7 +350,7 @@
 - **现象**:Windows 上把训练脚本的输出接到管道或文件(PowerShell 的 `| Tee-Object`、`>`,或者别的程序用 `subprocess` 调脚本)时,开头的体检报告是系统编码(中文 Windows 是 GBK),训练框架加载之后的输出——它自己的日志、脚本后面打印的指标表与结论——变成了 UTF-8。按系统编码读输出的一方读到的后一半是乱码。`ocr-yolo infer` 加载 YOLO 权重失败时打到标准错误的那句报错有同样的问题。输出直接显示在终端里时没有这个问题。
 - **根因**:ultralytics 在 Windows 上被加载时,发现 `sys.stdout` 不是 UTF-8 就把它改成 UTF-8(`ultralytics/utils/__init__.py::set_logging`,为的是它日志里的表情符号)。终端里 Python 本来就按 UTF-8 写,所以只有输出被接走时才出现。`ocr-yolo infer` 识别期间 `sys.stdout` 这个名字指着标准错误(为了让标准输出只留结果),所以那里被改掉的是标准错误。这与本项目「不改变原有的输出编码」的约定(见上面「Windows 上输出被重定向时,一打印中文就崩溃」)相抵。
 - **修法**:导入 ultralytics 的三处——服务的 YOLO、YOLO-World 加载器,训练脚本的统一入口——都包在 `keep_output_encoding()` 里(`console.py`;`training/_common.py` 里有一份同样的,训练目录不引用服务代码):导入完发现编码被改了就改回去,连同「写不出就转义」的处理方式一起。要包住的是 `ultralytics.utils` 的加载,而不只是 `import ultralytics` 这一句:这个包是懒加载的,`import ultralytics` 几乎什么都不做,到第一次取 `ultralytics.YOLO` 时才把自己加载进来——训练脚本的入口因此显式多导入一句 `ultralytics.utils`。服务这一份同一时刻只让一个线程进来:两个模型同时第一次加载时,后进来的会把「被改掉、还没改回去」的编码当成原来的记下,出去时再「改回」成它。改回去之后 ultralytics 自己的日志也按系统编码写,系统编码里没有的字符(英文 Windows 上是进度条用的制表符)写成转义。
-- **验证**:是排查上一条(Windows 上 66 条用例失败)时发现的。默认用例 4 条:任何平台上用同一句 `sys.stdout.reconfigure(encoding="utf-8")` 复现(真实的命令行 + 替身包;探针脚本;两个线程同时加载;训练脚本的统一入口),修复前输出是「前一半转义、后一半 UTF-8 字节」。真实模型冒烟 2 条(`test_output_keeps_its_encoding_after_the_framework_is_loaded`、`test_cli_infer_error_after_loading_real_ultralytics_keeps_the_encoding`):只有用例、没有修复的代码在 Windows 流水线上是 `2 failed, 28 passed`——指标表与「识别失败(MODEL_LOAD_FAILED)」都是 UTF-8 字节;Linux 上 ultralytics 不改编码,30 条全过。第一版修复只包住了 `import ultralytics` 这一句,Windows 上是 `1 failed, 29 passed`:命令行那条好了,训练脚本那条照旧——默认用例里的替身包当时在「导入包」时改编码,与真实的包(懒加载)不一样,所以没抓到;替身包随后改成与真实的包同样的结构(`tests/fixtures/standin_ultralytics.py`),默认用例先红后绿。
+- **验证**:是排查上一条(Windows 上 66 条用例失败)时发现的。默认用例 4 条:任何平台上用同一句 `sys.stdout.reconfigure(encoding="utf-8")` 复现(真实的命令行 + 替身包;探针脚本;两个线程同时加载;训练脚本的统一入口),修复前输出是「前一半转义、后一半 UTF-8 字节」。真实模型冒烟 2 条(`test_output_keeps_its_encoding_after_the_framework_is_loaded`、`test_cli_infer_error_after_loading_real_ultralytics_keeps_the_encoding`):只有用例、没有修复的代码在 Windows 流水线上是 `2 failed, 28 passed`——指标表与「识别失败(MODEL_LOAD_FAILED)」都是 UTF-8 字节;Linux 上 ultralytics 不改编码,30 条全过。第一版修复只包住了 `import ultralytics` 这一句,Windows 上是 `1 failed, 29 passed`:命令行那条好了,训练脚本那条照旧——默认用例里的替身包当时在「导入包」时改编码,与真实的包(懒加载)不一样,所以没抓到;替身包随后改成与真实的包同样的结构(`tests/fixtures/standin_ultralytics.py`),默认用例先红后绿。第二版(训练脚本的入口多导入一句 `ultralytics.utils`)推上去之后,流水线上真实模型冒烟 Linux、Windows 都是 `30 passed`,默认测试 Linux `821 passed, 2 skipped`、Windows `817 passed, 6 skipped`。
 
 ### 划分数据集:输出目录盖在原始目录上,加 `--force` 之后原始图片和标签被删光
 
@@ -416,6 +416,10 @@
 - **服务进程里 ultralytics 的运行时自动装包**:只在训练工具里关掉。服务把图片以数组的形式交给模型,不经过会触发它的那条路径(打开图片文件);模型格式缺依赖时的自动安装(比如加载 ONNX 格式的权重)是既有行为,手头没有能复现的条件,不在没有实测的情况下改服务的行为。确实不想让服务进程装任何东西的部署,自己设环境变量 `YOLO_AUTOINSTALL=false` 即可。
 - **监视模型配置文件、变了就自动重读**:会读到写了一半的文件,多一个后台线程,什么时候生效说不准。改完配置调一次 `reload-config`,登记脚本带 `--notify` 时替你调(ADR 0015)。
 - **通过接口上传模型权重**:权重是几 MB 到几百 MB 的文件,要另一套存储、校验与清理;目前训练与服务在同一台机器或共享磁盘上,配置文件是唯一的事实来源(ADR 0015)。
+- **训练用的 `data.yaml` 里的类别名不按「写的原样」读**:服务的两份配置改成了按原样读(ADR 0017),`data.yaml` 不跟着改。它主要是给训练框架读的,训练框架按 YAML 的规则读(没加引号的 `on` 是布尔),权重里记下的类别名也是那样读出来的;工具要是按原样读,就会和权重里的对不上。工具自己写 `data.yaml` 时(划分、自训练、演示数据)该加引号的都加了。
+- **托管模板登记表的读法**:它由服务自己写(`yaml.safe_dump`,该加引号的都加了),读回来与写进去的一致,不需要「按原样读」。
+- **`ocr-yolo infer` 参数里几处宽松的地方**:`--methods ocr,ocr`(同一种方式写两次)照单全收、只做文字识别时带上的 `--model` 被忽略、`--roi` 接受全角数字和 `1_0` 这种写法(Python 的 `int()` 认)。都不会得出错误的结果,规则与 HTTP 接口的请求校验一致,不为它们单独加校验。
+- **同一个版本号、同一个路径,只是权重文件换了,`reload-config` 不重新加载**:这是 ADR 0015 的既定规则(这种情况调 `POST /v1/models/{name}/reload`)。登记脚本现在不让同一个版本号换权重,正常流程走不到这里。
 
 ---
 
