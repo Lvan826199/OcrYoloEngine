@@ -1,0 +1,67 @@
+# 镜像构建验证:真的把两个镜像构建出来,再在容器里跑一遍真实识别(scripts/docker_smoke.sh)。
+# 较重(要下载深度学习框架,十几分钟),不随每次 push 跑:只在动到与镜像有关的文件时、
+# 每周一次(基础镜像和 uv 都跟着上游变)、以及手动触发时跑。
+name: Docker
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "docker/**"
+      - ".dockerignore"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "configs/**"
+      - "scripts/docker_smoke.sh"
+      - ".github/workflows/docker.yml"
+  push:
+    branches: [master]
+    paths:
+      - "docker/**"
+      - ".dockerignore"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "configs/**"
+      - "scripts/docker_smoke.sh"
+      - ".github/workflows/docker.yml"
+  schedule:
+    - cron: "30 20 * * 6" # UTC 周六 20:30 = 北京时间周日 04:30
+  workflow_dispatch:
+
+jobs:
+  cpu-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 构建 CPU 镜像
+        run: docker build -f docker/Dockerfile.cpu -t ocr-yolo:cpu .
+
+      - name: 镜像大小(仅记录)
+        run: |
+          echo "CPU 镜像:$(docker image ls ocr-yolo:cpu --format '{{.Size}}')" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: 在容器里跑真实识别
+        run: bash scripts/docker_smoke.sh ocr-yolo:cpu
+
+  # 流水线的机器没有显卡:GPU 镜像验证的是「构建得出来、装得上、在容器里按 CPU 跑得通」。
+  # 用显卡推理这一步验证不了。
+  gpu-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 腾出磁盘空间(GPU 镜像比较大)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: 构建 GPU 镜像
+        run: docker build -f docker/Dockerfile.gpu -t ocr-yolo:gpu .
+
+      - name: 镜像大小(仅记录)
+        run: |
+          echo "GPU 镜像:$(docker image ls ocr-yolo:gpu --format '{{.Size}}')" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: 在容器里跑真实识别(按 CPU)
+        run: bash scripts/docker_smoke.sh ocr-yolo:gpu cpu
