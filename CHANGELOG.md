@@ -21,6 +21,7 @@
 - **调用方归因**：`OYE_API_KEY_NAMES` 把 API key 映射为调用方名，所有日志自动带 `caller` 字段、`/metrics` 请求计数带 `caller` 标签（CLI/MCP 分别归因 `cli`/`mcp-local`）。部门级多调用方的用量归因与排障基础。新增默认测试 20 个（235 全绿）。取舍见 ADR 0010。
 
 ### 变更
+- **ultralytics 的锁定版本 8.4.60 → 8.4.251**：旧版本训练开头至少 100 步是热身（学习率从零慢慢升上去），图片少的时候这段热身占掉大半个训练——40 张图练 20 轮（共 60 步）得到的模型，mAP50-95 有 0.963，按服务默认的置信度门槛 0.25 调用却一个目标都检不出（验证集 18 个目标对上 0 个）；新版本同样练 20 轮，18 个对上 18 个。服务的检测不受影响：同一张图、同一份 `yolov8n.pt`，两个版本检出的框与置信度相同，单次耗时中位数都是 53 ms（i7-8700B，CPU）。依赖随之变少：不再需要 matplotlib、polars 等 8 个包，新增 nvidia-ml-py、ultralytics-platform 两个，httpx2 2.12.0 → 2.18.1。训练结果图从 `results.png` 等 PNG 变为 `results.svg` 等 SVG。
 - **默认只接受 PNG / JPEG / BMP / GIF / WebP 五种图片格式（行为变更）**：其他格式（TIFF、JPEG 2000、AVIF、HDR、PPM 等）现在返回 `400 INVALID_IMAGE`「不支持的图片格式」，`details.accepted_formats` 列出接受的格式；此前这些格式能识别。原因是这些格式没法在解码之前核对：实测一个 0.4 KB 的 TIFF 就能让解码器占 1 GB 内存，分辨率上限拦不住。确实需要、且调用方都可信的部署设 `OYE_ALLOW_UNCHECKED_IMAGE_FORMATS=true` 恢复原来的行为（风险与配套做法见部署文档 7.1）。上传模板图同理。取舍见 ADR 0014。
 - **动画 PNG 按它的默认图像识别**：解码之前去掉动画部分。绝大多数动画 PNG 的默认图像就是第一帧，结果不变；默认图像不属于动画的少数文件，结果从「动画第一帧」变为「默认图像」。GIF 与 WebP 动图不变，仍取第一帧。
 - **`IMAGE_TOO_LARGE` 的分辨率校验提前到解码之前**：`details.pixels` 现在是文件头里声明的像素数。整个请求体超过上限时同样返回 `413 IMAGE_TOO_LARGE`，消息是「请求体超过上限」，`details` 为 `{"body_bytes", "max_body_bytes"}`。
