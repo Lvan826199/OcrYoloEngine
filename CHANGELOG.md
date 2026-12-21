@@ -19,6 +19,7 @@
 
 ### 修复
 - **YOLO / OCR 输入通道顺序**：管线内部是 RGB，而 ultralytics 与 PaddleOCR 对数组输入按 BGR 处理，模型此前看到的是红蓝对调的图。真实模型实测同一张截图：yolov8n 自己读文件检出 4 个目标，经服务只检出 1 个且框有偏移；OCR 置信度与框位置有偏差。现在识别器在调库前转回 BGR，服务结果与库自己读文件的结果一致（新增 2 个真实模型冒烟用例守护）。**升级后 YOLO / OCR 的检出数量、置信度、坐标会与之前不同（与库的原生结果对齐）**，依赖具体数值的调用方请留意。取舍见 ADR 0012。
+- **新机器 / CI 上全量依赖装不上**：仓库没有固定 Python 版本，`uv` 会挑机器上最新的解释器；而 paddlepaddle / torch 的预编译包总是晚于新 Python 发布，系统 Python 是 3.14（或没装 Python、由 uv 下载最新版）时 `uv sync --extra ocr --extra yolo` 直接失败。新增 `.python-version` 固定为 3.11（与 CPU 镜像一致，uv 自动下载），GPU 镜像显式设置 `UV_PYTHON=3.11`；3 个守门用例按锁文件里的实际预编译包范围校验。
 - **GPU 上 YOLO 取结果报错**：结果张量先搬回主机内存再转 numpy，避免模型跑在 GPU 时 `TypeError`（CPU 实测等价；GPU 未实测）。
 - **依赖声明平台化**:torch/torchvision(Windows shm.dll)与 paddlepaddle/albumentations(Windows OneDNN)的版本上界改用 `sys_platform == 'win32'` 限定,非 Windows 平台分叉到各自实测组合(Linux: torch 2.10.x / torchvision 0.25.x / paddlepaddle 3.3.x / albumentations 2.0.x,真实冒烟全绿);`uv sync` 不再把非 Windows 环境强行降级到 Windows 组合。clip git 依赖钉定 commit;`scripts/check.sh` 的 sync 改 `--inexact`,不再删除环境中多装的 OCR/YOLO 栈。新增 5 个声明守门测试(默认 215 全绿)。每条 pin 的来源问题与实测证据见 `docs/设计与决策.md` ADR 0009 归因表;Windows 侧 dry-run 已确认 torch/torchvision/paddlepaddle/albumentations 解析零变化。
 

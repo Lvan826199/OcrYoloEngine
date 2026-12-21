@@ -3,19 +3,23 @@
 #       (与 pip 方案同样的既有限制),在 pyproject 里按需调整后重新锁定。
 FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
 
+# UV_PYTHON:基础镜像不带 Python,由 uv 下载;必须显式指定版本(与仓库 .python-version、
+# CPU 镜像一致)。不指定时 uv 会下载当时最新的 Python,而 paddlepaddle/torch 的预编译包
+# 总是晚于新 Python 发布,镜像会构建失败。
 ENV DEBIAN_FRONTEND=noninteractive \
     UV_LINK_MODE=copy \
-    UV_COMPILE_BYTECODE=1
+    UV_COMPILE_BYTECODE=1 \
+    UV_PYTHON=3.11
 WORKDIR /app
 
-# 只需系统库;Python 解释器由 uv 自动按 requires-python 下载管理
+# 只需系统库;Python 解释器由 uv 按上面的 UV_PYTHON 下载管理
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 libglib2.0-0 ca-certificates && rm -rf /var/lib/apt/lists/*
 
 # 从官方镜像取 uv 可执行文件
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-# 按锁文件安装(含 OCR/YOLO,排除 dev);uv 会自动获取 Python 3.11+
+# 按锁文件安装(含 OCR/YOLO,排除 dev);uv 会自动下载 UV_PYTHON 指定的 Python
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN uv sync --frozen --no-dev --extra ocr --extra yolo

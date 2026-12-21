@@ -87,7 +87,7 @@ https://github.com/othneildrew/Best-README-Template
 
 ### 环境要求
 
-* Python ≥ 3.11
+* Python 3.11(不用自己装:仓库用 `.python-version` 固定了版本,`uv` 会自动下载。OCR/YOLO 依赖暂时没有 Python 3.14 的预编译包,不要手动换成更新的版本)
 * [uv](https://docs.astral.sh/uv/) 包管理器(`curl -LsSf https://astral.sh/uv/install.sh | sh`)
 * 模板匹配开箱即用(自带示例素材);YOLO 自带通用模型 `yolov8n`;OCR 首次使用自动下载内置模型
 

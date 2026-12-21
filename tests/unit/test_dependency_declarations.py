@@ -98,3 +98,68 @@ def test_check_script_syncs_inexact():
     assert sync_lines, "check.sh 应包含 uv sync 步骤"
     for line in sync_lines:
         assert "--inexact" in line, f"check.sh 的 sync 必须带 --inexact: {line.strip()!r}"
+
+
+def _pinned_python() -> tuple[int, int]:
+    """读仓库根的 .python-version(uv 据此选解释器),返回 (主, 次) 版本号。
+
+    不固定时 uv 会挑机器上最新的 Python,而 OCR/YOLO 重依赖的预编译包总是晚于新 Python
+    发布,全量安装会直接失败。
+    """
+    path = _ROOT / ".python-version"
+    pinned = path.is_file()
+    assert pinned, "仓库必须用 .python-version 固定解释器版本"
+    match = re.fullmatch(r"(\d+)\.(\d+)(?:\.\d+)?", path.read_text("utf-8").strip())
+    assert match, ".python-version 应写成 3.11 或 3.11.9 这样的版本号"
+    return int(match.group(1)), int(match.group(2))
+
+
+def test_pinned_python_has_wheels_for_every_locked_heavy_dependency():
+    """固定的 Python 版本,必须在锁文件里每个重依赖版本的预编译包覆盖范围内。
+
+    真实读 uv.lock 里的 wheel 文件名(如 paddlepaddle-3.3.1-cp311-cp311-manylinux...whl):
+    这些包没有源码分发,缺对应 cpXY 的 wheel 时 `uv sync --extra ocr --extra yolo` 必然失败
+    (2026-12 实际发生:CI 机器自带 Python 3.14,paddlepaddle 3.3.1 只有 cp311~cp313)。
+    """
+    major, minor = _pinned_python()
+    tag = f"cp{major}{minor}"
+    lock = tomllib.loads((_ROOT / "uv.lock").read_text("utf-8"))
+    checked = 0
+    for pkg in lock["package"]:
+        if pkg["name"] not in ("torch", "torchvision", "paddlepaddle"):
+            continue
+        tags = {
+            found.group(1)
+            for wheel in pkg.get("wheels", [])
+            if (found := re.search(r"-(cp\d+)-", wheel["url"].rsplit("/", 1)[-1]))
+        }
+        label = f"{pkg['name']} {pkg['version']}"
+        assert tags, f"{label} 在锁文件里应有预编译包"
+        covered = tag in tags
+        assert covered, f"固定的 Python {major}.{minor} 不在 {label} 的范围内:{sorted(tags)}"
+        checked += 1
+    assert checked >= 6, "应覆盖 torch/torchvision/paddlepaddle 各自的两个平台分叉"
+
+
+def test_pinned_python_satisfies_requires_python():
+    """固定版本不得低于 pyproject 声明的最低版本。"""
+    data = tomllib.loads((_ROOT / "pyproject.toml").read_text("utf-8"))
+    floor = re.match(r">=\s*(\d+)\.(\d+)", data["project"]["requires-python"])
+    assert floor, "requires-python 应以 >=X.Y 声明最低版本"
+    assert _pinned_python() >= (int(floor.group(1)), int(floor.group(2)))
+
+
+def test_docker_images_use_the_pinned_python():
+    """两个镜像的解释器必须与 .python-version 一致。
+
+    CPU 镜像靠基础镜像自带的 Python;GPU 基础镜像不带 Python,由 uv 下载——
+    不显式指定时 uv 会下载最新版,与上面同一个原因导致镜像构建失败。
+    """
+    major, minor = _pinned_python()
+    version = re.escape(f"{major}.{minor}")
+    cpu = (_ROOT / "docker" / "Dockerfile.cpu").read_text("utf-8")
+    cpu_base = re.search(rf"^FROM python:{version}(-|\s|$)", cpu, re.MULTILINE)
+    assert cpu_base, f"Dockerfile.cpu 的基础镜像应为 python:{major}.{minor}-*"
+    gpu = (_ROOT / "docker" / "Dockerfile.gpu").read_text("utf-8")
+    gpu_pin = re.search(rf"\bUV_PYTHON={version}\b", gpu)
+    assert gpu_pin, f"Dockerfile.gpu 必须设置 UV_PYTHON={major}.{minor}"
