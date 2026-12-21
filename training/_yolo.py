@@ -45,8 +45,12 @@ def _ultralytics() -> Any:
     # 运行前设环境变量 YOLO_AUTOINSTALL=true。
     os.environ.setdefault("YOLO_AUTOINSTALL", "false")
     try:
-        with keep_output_encoding():  # Windows 上它一被导入就把标准输出改成 UTF-8,导入完改回去
+        # Windows 上它一被加载就把标准输出改成 UTF-8,加载完改回去。包本身是懒加载的
+        # (`import ultralytics` 几乎什么都不做),改编码的那句在 ultralytics.utils 里,
+        # 所以这里把 utils 也一并导入——否则要等到后面取 ultralytics.YOLO 时才执行,就管不到了。
+        with keep_output_encoding():
             import ultralytics
+            import ultralytics.utils  # noqa: F401
     except ImportError as exc:
         raise ToolError(
             "没有安装 ultralytics(YOLO 训练与推理框架)。安装:uv sync --extra dev --extra yolo"

@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.fixtures.standin_ultralytics import write_stand_in_ultralytics
 from tests.fixtures.training_tools import (
     BOX,
     COIN,
@@ -1053,7 +1054,8 @@ from _common import make_stdout_safe
 
 make_stdout_safe()
 print("导入之前")
-_yolo._ultralytics()
+framework = _yolo._ultralytics()
+framework.YOLO  # 脚本拿到框架之后才取模型类:真实的包是懒加载的,到这一步才把自己整个加载进来
 print("导入之后")
 """
 
@@ -1062,14 +1064,11 @@ def test_importing_the_framework_does_not_switch_the_output_encoding(tmp_path):
     """训练框架在 Windows 上被导入时把标准输出改成 UTF-8。脚本在导入它之前(体检报告)、之后(指标表)
     都打印中文:不改回去的话,同一次运行的输出前一半是系统编码、后一半是 UTF-8。
 
-    默认测试环境不装训练框架,而且它只在 Windows 上这样做,所以这里放一个替身包,导入时做
-    同一句 `sys.stdout.reconfigure(encoding="utf-8")`;真实的框架由 Windows 上的真实训练冒烟核对。
+    默认测试环境不装训练框架,而且它只在 Windows 上这样做,所以这里用替身包
+    (tests/fixtures/standin_ultralytics.py,结构照着真实的包);真实的框架由 Windows 上的真实训练
+    冒烟核对。
     """
-    package = tmp_path / "standin" / "ultralytics"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text(
-        'import sys\n\nsys.stdout.reconfigure(encoding="utf-8")\n', encoding="utf-8"
-    )
+    write_stand_in_ultralytics(tmp_path / "standin")
 
     done = subprocess.run(
         [sys.executable, "-c", _FRAMEWORK_IMPORT_PROBE],

@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.fixtures.standin_ultralytics import write_stand_in_ultralytics
+
 _ROOT = Path(__file__).resolve().parents[2]
 _FIXTURES = _ROOT / "tests" / "fixtures"
 
@@ -134,10 +136,11 @@ def test_helper_scripts_do_not_crash(tmp_path, args):
 # 底层库中途改了输出编码:要改回去
 # ---------------------------------------------------------------------------
 
-# ultralytics 在 Windows 上被导入时,发现标准输出不是 UTF-8 就把它改成 UTF-8(为了它日志里的
-# 表情符号;ultralytics/utils/__init__.py::set_logging)。下面的探针和替身包做的是同一句
-# `sys.stdout.reconfigure(encoding="utf-8")`,这样在任何平台、不装 ultralytics 也能走到这条路;
-# 真实的 ultralytics 由 Windows 上的真实模型冒烟核对(tests/smoke)。
+# ultralytics 在 Windows 上一被用到,发现标准输出不是 UTF-8 就把它改成 UTF-8(为了它日志里的
+# 表情符号;ultralytics/utils/__init__.py::set_logging)。下面的探针和替身包
+# (tests/fixtures/standin_ultralytics.py)做的是同一句 `sys.stdout.reconfigure(encoding="utf-8")`,
+# 这样在任何平台、不装 ultralytics 也能走到这条路;真实的 ultralytics 由 Windows 上的
+# 真实模型冒烟核对。
 
 
 def _escaped(text: str) -> bytes:
@@ -214,21 +217,6 @@ def test_two_models_loading_at_once_still_end_with_the_original_encoding(tmp_pat
     assert done.stdout.splitlines() == [_escaped("两个都加载完")]
 
 
-def _stand_in_ultralytics(directory: Path) -> Path:
-    """一个只做两件事的 ultralytics 替身包:导入时像 Windows 上的 ultralytics 那样改输出编码;
-    `YOLO(路径)` 像真的那样在文件不存在时抛 FileNotFoundError。"""
-    package = directory / "ultralytics"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text(
-        "import sys\n\n"
-        'sys.stdout.reconfigure(encoding="utf-8")\n\n\n'
-        "def YOLO(path):\n"
-        "    raise FileNotFoundError(path)\n",
-        encoding="utf-8",
-    )
-    return directory
-
-
 def test_cli_infer_error_after_loading_the_framework_keeps_the_encoding(tmp_path):
     """`ocr-yolo infer` 加载 YOLO 权重失败:报错是在导入 ultralytics 之后打印的,编码不能已经被换掉。
 
@@ -237,7 +225,7 @@ def test_cli_infer_error_after_loading_the_framework_keeps_the_encoding(tmp_path
     """
     env = _env(tmp_path)
     env["PYTHONPATH"] = os.pathsep.join(
-        [str(_stand_in_ultralytics(tmp_path / "standin")), env["PYTHONPATH"]]
+        [str(write_stand_in_ultralytics(tmp_path / "standin")), env["PYTHONPATH"]]
     )
     (tmp_path / "models.yaml").write_text(
         "models:\n  gone:\n    path: gone.pt\n    version: v1\n", encoding="utf-8"
