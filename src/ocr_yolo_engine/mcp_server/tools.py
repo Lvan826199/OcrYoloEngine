@@ -172,8 +172,7 @@ def tool_list_models(ctx: AppContext) -> dict[str, Any]:
     bind_request_id(new_request_id())
     return {
         "models": [
-            {"name": name, "version": ctx.registry.spec(name).version}
-            for name in ctx.registry.list_models()
+            {"name": spec.name, "version": spec.version} for spec in ctx.registry.list_specs()
         ]
     }
 
@@ -182,7 +181,6 @@ def tool_list_templates(ctx: AppContext) -> dict[str, Any]:
     bind_request_id(new_request_id())
     return {
         "templates": [
-            {"name": name, "version": ctx.template_store.spec(name).version}
-            for name in ctx.template_store.list_templates()
+            {"name": spec.name, "version": spec.version} for spec in ctx.template_store.list_specs()
         ]
     }

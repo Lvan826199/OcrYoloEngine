@@ -277,3 +277,14 @@ def test_reload_while_a_load_is_in_flight_still_reads_the_weights_again():
     assert reloaded == ["new weights"]
     assert reg.get("a") == "new weights"
     assert loads == [1, 2]
+
+
+def test_list_specs_is_one_snapshot_of_every_registered_model():
+    """列模型用的快照:名字与版本出自同一时刻。随后配置换了,已经拿到的这份不受影响。"""
+    reg = ModelRegistry(_specs(), loader_fn=lambda s: object(), cache_size=3)
+
+    snapshot = reg.list_specs()
+    reg.replace_specs({"z": ModelSpec(name="z", path="z.pt", version="v9")})
+
+    assert [(s.name, s.version) for s in snapshot] == [("a", "v1"), ("b", "v1"), ("c", "v1")]
+    assert [(s.name, s.version) for s in reg.list_specs()] == [("z", "v9")]

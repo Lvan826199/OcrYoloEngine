@@ -10,12 +10,16 @@ import json
 from pathlib import Path
 
 import pytest
+from starlette.requests import Request
 from starlette.testclient import TestClient
 
+from ocr_yolo_engine.config_loader import load_model_specs
+from ocr_yolo_engine.service import routes
 from ocr_yolo_engine.service.app import create_app
 from ocr_yolo_engine.service.deps import build_context
 from ocr_yolo_engine.settings import Settings
 from tests.conftest import TEMPLATE_NAME
+from tests.fixtures.concurrency import keep_doing
 from tests.fixtures.factory import make_scene_with_patch, scene_b64, write_png
 
 ONE_MODEL = """\
@@ -184,6 +188,32 @@ def test_cached_results_are_dropped_only_when_the_models_actually_changed(config
     config.write_text(TWO_MODELS, encoding="utf-8")
     assert client.post("/v1/models/reload-config").json()["status"] == "reloaded"
     assert _match(client) == "MISS"
+
+
+def test_listing_models_never_fails_while_the_config_is_being_replaced(config):
+    """配置被换掉的同时有人在查模型列表(或另一个人也在重读配置):每次都要拿到一份完整的列表。
+
+    列表里的每一项是「名字 + 版本」。先列名字、再逐个取版本的话,两步之间配置换了、
+    模型被删了,列表接口就会报 404「模型未注册」。竞态窗口只有几微秒,所以这里不走 HTTP、
+    直接调两个路由函数几千遍(HTTP 一来一回太慢,撞不上几次)。
+    """
+    client = _client(config)
+    request = Request({"type": "http", "app": client.app})
+    registry = client.app.state.ctx.registry
+    full = load_model_specs(str(config))
+    listed = ([], [{"name": "game_a", "version": "v1"}])
+
+    def swap() -> None:
+        registry.replace_specs({})
+        registry.replace_specs(dict(full))
+
+    with keep_doing(swap):
+        for _ in range(3000):
+            assert routes.list_models(request)["models"] in listed
+        for _ in range(200):
+            assert routes.reload_models_config(request)["models"] in listed
+
+    assert client.get("/v1/models").status_code == 200
 
 
 # ---------------------------------------------------------------------------

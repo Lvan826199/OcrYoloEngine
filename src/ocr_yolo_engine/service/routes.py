@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from ocr_yolo_engine.config_loader import load_model_specs
 from ocr_yolo_engine.errors import ConfigError, EngineError, ErrorCode
+from ocr_yolo_engine.models.registry import ModelRegistry
 from ocr_yolo_engine.observability import metrics
 from ocr_yolo_engine.pipeline_runner import run_recognition
 from ocr_yolo_engine.preprocessing.pipeline import enforce_byte_limit
@@ -262,8 +263,12 @@ async def recognize_upload(
     description="返回 `configs/models.yaml` 中登记的所有 YOLO 模型名称和版本。",
 )
 def list_models(request: Request) -> dict[str, Any]:
-    reg = _ctx(request).registry
-    return {"models": [{"name": n, "version": reg.spec(n).version} for n in reg.list_models()]}
+    return {"models": _model_list(_ctx(request).registry)}
+
+
+def _model_list(registry: ModelRegistry) -> list[dict[str, str]]:
+    # 名字与版本一次取齐:这期间配置被换掉(reload-config)也不会列到一半报「模型未注册」
+    return [{"name": spec.name, "version": spec.version} for spec in registry.list_specs()]
 
 
 @router.post(
@@ -296,9 +301,7 @@ def reload_models_config(request: Request) -> dict[str, Any]:
         "added": changes.added,
         "changed": changes.changed,
         "removed": changes.removed,
-        "models": [
-            {"name": n, "version": ctx.registry.spec(n).version} for n in ctx.registry.list_models()
-        ],
+        "models": _model_list(ctx.registry),
     }
 
 
@@ -344,10 +347,9 @@ def reload_model(request: Request, name: str) -> dict[str, Any]:
     description="返回 `configs/templates.yaml` 中登记的所有模板名称和版本。",
 )
 def list_templates(request: Request) -> dict[str, Any]:
-    store = _ctx(request).template_store
-    return {
-        "templates": [{"name": n, "version": store.spec(n).version} for n in store.list_templates()]
-    }
+    # 名字与版本一次取齐:这期间有模板被删掉也不会列到一半报「模板未注册」
+    specs = _ctx(request).template_store.list_specs()
+    return {"templates": [{"name": spec.name, "version": spec.version} for spec in specs]}
 
 
 @router.post(

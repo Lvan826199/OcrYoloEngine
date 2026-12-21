@@ -111,6 +111,15 @@ class TemplateStore:
     def list_templates(self) -> list[str]:
         return list(self._specs.keys())
 
+    def list_specs(self) -> list[TemplateSpec]:
+        """登记着的全部规格,一次取齐:每一项的名字、版本出自同一时刻。
+
+        要列出「名字 + 版本」时用它,不要先 `list_templates()` 再逐个 `spec()`:
+        两步之间有模板被删掉,后一步就会抛「模板未注册」。
+        """
+        with self._lock:
+            return list(self._specs.values())
+
     def register(self, spec: TemplateSpec) -> None:
         """运行时登记(或更新)模板:同名重注册时必须失效旧图缓存。"""
         with self._lock:

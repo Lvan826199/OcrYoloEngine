@@ -7,11 +7,15 @@ import tempfile
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
+from ocr_yolo_engine.service import routes
 from ocr_yolo_engine.service.app import create_app
 from ocr_yolo_engine.service.deps import build_context as build_prod_context
 from ocr_yolo_engine.settings import Settings
+from ocr_yolo_engine.templates.store import TemplateSpec
 from tests.conftest import SCENE_H, SCENE_W, TEMPLATE_NAME, make_client
+from tests.fixtures.concurrency import keep_doing
 from tests.fixtures.factory import make_scene_with_patch, scene_b64
 
 
@@ -121,6 +125,28 @@ def test_delete_managed_template_lifecycle(client):
 
     assert client.delete(f"/v1/templates/{TEMPLATE_NAME}").status_code == 409
     assert client.delete("/v1/templates/never_existed").status_code == 404
+
+
+def test_listing_templates_never_fails_while_templates_come_and_go(client):
+    """有人在上传、删除模板的同时查模板列表:每次都要拿到一份完整的列表,不能报 404「模板未注册」。
+
+    竞态窗口只有几微秒,所以不走 HTTP、直接调路由函数几千遍。
+    """
+    request = Request({"type": "http", "app": client.app})
+    store = client.app.state.ctx.template_store
+    spec = TemplateSpec(name="flicker", path="unused.png", version="v7")
+
+    def flicker() -> None:
+        store.register(spec)
+        store.unregister("flicker")
+
+    with keep_doing(flicker):
+        for _ in range(3000):
+            listed = {t["name"]: t["version"] for t in routes.list_templates(request)["templates"]}
+            assert TEMPLATE_NAME in listed
+            assert listed.get("flicker", "v7") == "v7"
+
+    assert client.get("/v1/templates").status_code == 200
 
 
 def test_upload_with_scales_limits_search_and_persists():

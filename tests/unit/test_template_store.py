@@ -153,3 +153,20 @@ def test_unknown_params_are_rejected_instead_of_silently_ignored():
 
     with pytest.raises(ValueError, match="不认识的参数 method、nms"):
         normalize_template_params({"threshold": 0.9, "nms": 0.3, "method": "ccoeff"})
+
+
+def test_list_specs_is_one_snapshot_of_every_registered_template():
+    """列模板用的快照:名字与版本出自同一时刻。随后有模板被删,已经拿到的这份不受影响。"""
+    store = TemplateStore(
+        {
+            "a": TemplateSpec(name="a", path="a.png", version="v1"),
+            "b": TemplateSpec(name="b", path="b.png", version="v2"),
+        }
+    )
+
+    snapshot = store.list_specs()
+    store.unregister("a")
+    store.register(TemplateSpec(name="c", path="c.png", version="v3"))
+
+    assert [(s.name, s.version) for s in snapshot] == [("a", "v1"), ("b", "v2")]
+    assert [(s.name, s.version) for s in store.list_specs()] == [("b", "v2"), ("c", "v3")]

@@ -62,6 +62,15 @@ class ModelRegistry:
     def list_models(self) -> list[str]:
         return list(self._specs.keys())
 
+    def list_specs(self) -> list[ModelSpec]:
+        """登记着的全部规格,一次取齐:每一项的名字、版本出自同一时刻。
+
+        要列出「名字 + 版本」时用它,不要先 `list_models()` 再逐个 `spec()`:
+        两步之间配置换了、模型被删了,后一步就会抛「模型未注册」。
+        """
+        with self._lock:
+            return list(self._specs.values())
+
     def loaded_names(self) -> list[str]:
         with self._lock:
             return list(self._cache.keys())
