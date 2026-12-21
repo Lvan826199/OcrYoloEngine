@@ -67,6 +67,20 @@ def test_build_context_wires_ocr_workers():
         isolated.close()
 
 
+def test_build_context_passes_ocr_worker_threads_to_workers():
+    """OYE_OCR_WORKER_THREADS 原样交给 OCR 工作进程里的识别器工厂;不配时是 0(不配置线程数)。"""
+    default = deps.build_context(Settings(ocr_workers=1))
+    tuned = deps.build_context(Settings(ocr_workers=2, ocr_worker_threads=2, device="cpu"))
+    try:
+        # 工厂参数是宿主的内部状态:默认环境没装 paddleocr,起不了真实的 OCR 工作进程,
+        # 只能在这里核对接线;真实效果见冒烟用例 test_ocr_worker_threads_real。
+        assert default.recognizers["ocr"]._factory_kwargs == {"device": "auto", "cpu_threads": 0}
+        assert tuned.recognizers["ocr"]._factory_kwargs == {"device": "cpu", "cpu_threads": 2}
+    finally:
+        default.close()
+        tuned.close()
+
+
 def test_context_close_releases_recognizers():
     """AppContext.close() 关停线程池并关闭各识别器(可重复调用);关闭后的隔离识别器拒绝新请求。"""
     ctx = deps.build_context(Settings(ocr_workers=1))

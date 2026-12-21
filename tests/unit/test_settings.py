@@ -17,6 +17,8 @@ def test_defaults_match_spec():
     assert s.allowed_path_roots == []
     assert s.api_keys == []
     assert s.template_workers == 0  # 0 = 按 CPU 核数自动
+    assert s.ocr_workers == 0  # 0 = OCR 在服务进程内推理
+    assert s.ocr_worker_threads == 0  # 0 = 不配置 OCR 工作进程的推理线程数
 
 
 def test_env_override(monkeypatch):
@@ -24,11 +26,15 @@ def test_env_override(monkeypatch):
     monkeypatch.setenv("OYE_MAX_WORKERS", "8")
     monkeypatch.setenv("OYE_API_KEYS", '["k1","k2"]')
     monkeypatch.setenv("OYE_TEMPLATE_WORKERS", "2")
+    monkeypatch.setenv("OYE_OCR_WORKERS", "3")
+    monkeypatch.setenv("OYE_OCR_WORKER_THREADS", "2")
     s = Settings()
     assert s.device == "cpu"
     assert s.max_workers == 8
     assert s.api_keys == ["k1", "k2"]
     assert s.template_workers == 2
+    assert s.ocr_workers == 3
+    assert s.ocr_worker_threads == 2
 
 
 def test_auth_enabled_flag():
@@ -49,6 +55,8 @@ def test_auth_enabled_flag():
         {"max_image_bytes": 0},
         {"max_image_pixels": 0},
         {"template_workers": -1},
+        {"ocr_workers": -1},
+        {"ocr_worker_threads": -1},
     ],
 )
 def test_invalid_runtime_limits_rejected(kwargs):

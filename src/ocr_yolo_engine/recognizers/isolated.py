@@ -39,6 +39,7 @@ import numpy as np
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.observability import metrics
+from ocr_yolo_engine.observability.logging import setup_logging
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,7 @@ def _crash_reply(prefix: str, exc: BaseException) -> tuple[Any, ...]:
 def _worker_main(conn: _Channel, factory: str, kwargs: dict[str, Any]) -> None:
     """工作进程入口:建识别器 → 报告就绪 → 循环处理推理请求,直到父进程关闭管道。"""
     _isolate_standard_streams()
+    setup_logging()  # 与服务进程同一种日志格式,写到 stderr
     try:
         # Ctrl+C 会发给整个前台进程组:由父进程统一处理关停,工作进程不各自抛 KeyboardInterrupt。
         signal.signal(signal.SIGINT, signal.SIG_IGN)

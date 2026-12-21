@@ -50,7 +50,7 @@ def build_ocr_recognizer(settings: Settings) -> Recognizer:
     return ProcessIsolatedRecognizer(
         "ocr_yolo_engine.recognizers.ocr:build_ocr_recognizer",
         name="ocr",
-        factory_kwargs={"device": settings.device},
+        factory_kwargs={"device": settings.device, "cpu_threads": settings.ocr_worker_threads},
         workers=settings.ocr_workers,
         infer_timeout_s=settings.request_timeout_s,
         precheck=ensure_ocr_installed,

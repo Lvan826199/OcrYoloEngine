@@ -568,6 +568,143 @@ def test_ocr_process_isolation_matches_in_process_real():
     assert host.stats()["alive"] == 0
 
 
+# 在全新的进程里跑 OCR 工作进程的识别器工厂(与真实的工作进程一样,不带别的进程已加载的库),
+# 把结论以一行 JSON 打到标准输出(json.dumps 默认转义非 ASCII,不受输出编码影响)。
+_OCR_FACTORY_PROBE = """
+import json
+import sys
+
+import cv2
+
+from ocr_yolo_engine.recognizers.base import InferContext
+from ocr_yolo_engine.recognizers.ocr import _self_check_image, build_ocr_recognizer
+
+recognizer = build_ocr_recognizer(device="cpu", cpu_threads=int(sys.argv[1]))
+torch_loaded = "torch" in sys.modules
+image = cv2.cvtColor(cv2.imread(sys.argv[2], cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+ctx = InferContext(conf_threshold=0.5)
+import paddle
+
+report = {
+    "applied": recognizer.cpu_threads_applied,
+    "supported": hasattr(paddle.inference.Config, "set_mkldnn_cache_capacity"),
+    "torch_loaded_by_factory": torch_loaded,
+    "detections": [[d.text, d.confidence, d.bbox] for d in recognizer.infer(image, ctx)],
+    "self_check_texts": [d.text for d in recognizer.infer(_self_check_image(), ctx)],
+}
+print("RESULT " + json.dumps(report))
+"""
+
+
+def _run_ocr_factory_probe(tmp_path, cpu_threads: int) -> dict:
+    import json
+    import subprocess
+    import sys
+
+    path, _ = _race_fixture_request(methods=["ocr"])
+    done = subprocess.run(
+        [sys.executable, "-c", _OCR_FACTORY_PROBE, str(cpu_threads), str(path)],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=900,
+    )
+    lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+    assert done.returncode == 0 and lines, f"工厂进程失败:\n{done.stderr[-3000:]}"
+    return json.loads(lines[-1][len("RESULT ") :])
+
+
+def test_ocr_worker_threads_real(tmp_path):
+    """OYE_OCR_WORKER_THREADS:OCR 工作进程按线程数配置加载真实 PaddleOCR。
+
+    - 不配(0):加载顺序与服务进程内相同(装了 torch 就先加载它);
+    - 配 2:Linux 的 paddle 上必须真的生效;不支持的 paddle 构建(如 macOS 的 2.6.2)自动回退。
+
+    两种情况下识别结果都与不配时一致(允许浮点误差);自检用的小图能读出文字,说明自检
+    确实把检测、识别模型都跑到了。
+    """
+    pytest.importorskip("paddleocr")
+    import importlib.util
+    import sys
+
+    from ocr_yolo_engine.recognizers.ocr import OcrRecognizer, _self_check_image
+
+    try:  # 先在本进程确认模型拿得到:拿不到就跳过,后面子进程里的失败才能算真失败
+        OcrRecognizer().infer(_self_check_image(), InferContext(conf_threshold=0.5))
+    except Exception as exc:  # noqa: BLE001 - 模型下载/联网失败时优雅跳过
+        pytest.skip(f"无法获取 PaddleOCR 模型:{exc}")
+
+    default = _run_ocr_factory_probe(tmp_path, 0)
+    tuned = _run_ocr_factory_probe(tmp_path, 2)
+
+    assert default["applied"] == 0
+    assert default["torch_loaded_by_factory"] == (importlib.util.find_spec("torch") is not None)
+    assert len(default["detections"]) >= 3, "对照前提:这张图上应读出多段文字"
+    assert any(text.strip() for text in default["self_check_texts"]), "自检图应能读出文字"
+
+    if sys.platform.startswith("linux"):
+        assert tuned["supported"], "Linux 的 paddle 应带线程数配置所需的接口"
+    assert tuned["applied"] == (2 if tuned["supported"] else 0), tuned
+    assert [d[0] for d in tuned["detections"]] == [d[0] for d in default["detections"]]
+    for (_, conf, bbox), (_, want_conf, want_bbox) in zip(
+        tuned["detections"], default["detections"], strict=True
+    ):
+        assert abs(conf - want_conf) < 1e-3
+        assert all(abs(a - b) < 1.0 for a, b in zip(bbox, want_bbox, strict=True))
+    assert tuned["self_check_texts"] == default["self_check_texts"]
+
+
+def test_ocr_worker_threads_through_service_real(capfd):
+    """经服务装配走一遍:OYE_OCR_WORKERS=1 + OYE_OCR_WORKER_THREADS=2。工作进程的日志(与服务
+    进程同一种 JSON 格式,在 stderr)里能看到线程数配置的结论——生效或回退,结果与进程内一致。"""
+    pytest.importorskip("paddleocr")
+    import json
+    import sys
+
+    from ocr_yolo_engine.pipeline_runner import run_recognition
+    from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
+    from ocr_yolo_engine.service.deps import build_ocr_recognizer
+    from ocr_yolo_engine.settings import Settings
+
+    in_process = _pipeline_ctx({"ocr": OcrRecognizer()})
+    host = build_ocr_recognizer(Settings(ocr_workers=1, ocr_worker_threads=2, device="cpu"))
+    isolated = _pipeline_ctx({"ocr": host})
+    _, req = _race_fixture_request(methods=["ocr"], conf_threshold=0.5)
+    try:
+        try:
+            expected = run_recognition(in_process, req).method_results["ocr"].detections
+        except Exception as exc:  # noqa: BLE001 - 模型下载/联网失败时优雅跳过
+            pytest.skip(f"无法获取 PaddleOCR 模型:{exc}")
+        capfd.readouterr()  # 只看工作进程从这里开始打的日志
+        got = run_recognition(isolated, req).method_results["ocr"].detections
+    finally:
+        in_process.close()
+        isolated.close()
+
+    assert [d.text for d in got] == [d.text for d in expected]
+    for det, want in zip(got, expected, strict=True):
+        assert abs(det.confidence - want.confidence) < 1e-3
+        assert all(abs(a - b) < 1.0 for a, b in zip(det.bbox, want.bbox, strict=True))
+
+    records = []
+    for line in capfd.readouterr().err.splitlines():
+        if line.startswith("{"):
+            try:
+                records.append(json.loads(line))
+            except ValueError:
+                continue
+    messages = [
+        (r["level"], r["message"])
+        for r in records
+        if r.get("logger") == "ocr_yolo_engine.recognizers.ocr"
+    ]
+    applied = [m for level, m in messages if level == "INFO" and "已配置为 2" in m]
+    fell_back = [m for level, m in messages if level == "WARNING" and "已回退到默认配置" in m]
+    assert len(applied) + len(fell_back) == 1, f"应恰有一条线程数配置的结论:{messages}"
+    if sys.platform.startswith("linux"):
+        assert applied, f"Linux 上线程数配置应生效:{messages}"
+
+
 @pytest.mark.parametrize("ocr_workers", ["0", "1"])
 def test_mcp_stdio_with_real_ocr_keeps_stdout_protocol_only(tmp_path, ocr_workers):
     """真实 `ocr-yolo mcp` 进程 + 真实 PaddleOCR:OCR 在服务进程内(0)或独立工作进程里(1),

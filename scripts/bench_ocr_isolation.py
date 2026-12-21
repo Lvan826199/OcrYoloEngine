@@ -1,18 +1,23 @@
-"""OCR 进程隔离(OYE_OCR_WORKERS)基准:真实服务进程 + 真实 PaddleOCR + 真实截图。
+"""OCR 进程隔离(OYE_OCR_WORKERS / OYE_OCR_WORKER_THREADS)基准:真实服务进程 + 真实 PaddleOCR
++ 真实截图。
 
 PaddleOCR 推理期间几乎全程占着 GIL。OCR 留在服务进程内时,同一时刻进来的其他请求
 (模板匹配、YOLO、缓存命中)都得等它;放进独立工作进程后互不影响,多个工作进程还能并行。
-这个脚本把差距量出来,好决定你的机器上 OYE_OCR_WORKERS 该配几。
+这个脚本把差距量出来,好决定你的机器上这两项该配几。
 
-对每个 OYE_OCR_WORKERS 取值,各起一个真实的服务进程(`ocr-yolo serve` 同一条启动路径),量:
+每个配置各起一个真实的服务进程(`ocr-yolo serve` 同一条启动路径),量:
 
 1. 模板匹配单独跑的延迟(对照);
-2. OCR 单独跑:1 / 2 / 4 路并发的每秒完成数与延迟;
+2. OCR 单独跑:1 / 2 / 4 路并发的每秒完成数与延迟(文字少的赛车截图),外加一张文字多的
+   菜单截图的单路延迟;
 3. 混合:2 路 OCR 不停地发,同时发模板匹配请求——看模板匹配被拖慢多少。
 
+配置写成「进程数」或「进程数x线程数」:0 = OCR 在服务进程内;2 = 2 个工作进程、不配线程数;
+2x2 = 2 个工作进程、每个 2 个推理线程。
+
 用法(需要装好 OCR 依赖:uv sync --extra ocr):
-  uv run python scripts/bench_ocr_isolation.py                    # 对比 0 / 1 / 2
-  uv run python scripts/bench_ocr_isolation.py --workers 0,2,4 --seconds 20
+  uv run python scripts/bench_ocr_isolation.py                          # 对比 0 / 1 / 2
+  uv run python scripts/bench_ocr_isolation.py --configs 0,2,2x2,4x1 --seconds 20
 
 跑之前先确认机器是闲的(脚本会打印负载):别的程序占着 CPU 时,数字没有参考价值。
 """
@@ -45,6 +50,12 @@ MENU_BUTTON = (662, 348, 96, 112)
 SCENE_SIZE = (1920, 1080)
 
 
+def _parse_config(config: str) -> tuple[int, int]:
+    """「进程数」或「进程数x线程数」→ (OYE_OCR_WORKERS, OYE_OCR_WORKER_THREADS)。"""
+    workers, _, threads = config.partition("x")
+    return int(workers), int(threads or 0)
+
+
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -54,12 +65,14 @@ def _free_port() -> int:
 class _Service:
     """一个真实的服务进程:与 `ocr-yolo serve` 走同一个入口,配置全由环境变量给出。"""
 
-    def __init__(self, ocr_workers: int, workdir: Path, max_workers: int) -> None:
+    def __init__(self, config: str, workdir: Path, max_workers: int) -> None:
+        ocr_workers, worker_threads = _parse_config(config)
         self.port = _free_port()
         self.base = f"http://127.0.0.1:{self.port}"
         env = {
             **os.environ,
             "OYE_OCR_WORKERS": str(ocr_workers),
+            "OYE_OCR_WORKER_THREADS": str(worker_threads),
             "OYE_MAX_WORKERS": str(max_workers),
             "OYE_TEMPLATES_CONFIG_PATH": str(workdir / "templates.yaml"),
             "OYE_MODELS_CONFIG_PATH": str(workdir / "models.yaml"),
@@ -67,7 +80,7 @@ class _Service:
             "OYE_API_KEYS": "[]",
             "OYE_RESULT_CACHE_SIZE": "0",
         }
-        self._log = (workdir / f"service-{ocr_workers}.log").open("wb")
+        self._log = (workdir / f"service-{config}.log").open("wb")
         self._proc = subprocess.Popen(
             [sys.executable, "-m", "ocr_yolo_engine.cli", "serve"]
             + ["--host", "127.0.0.1", "--port", str(self.port)],
@@ -144,21 +157,30 @@ def _ocr_workers_started(client: httpx.Client, base: str) -> int:
     return 0
 
 
-def _measure(ocr_workers: int, args: argparse.Namespace, workdir: Path) -> dict[str, float]:
-    service = _Service(ocr_workers, workdir, args.max_workers)
+def _measure(config: str, args: argparse.Namespace, workdir: Path) -> dict[str, float]:
+    ocr_workers, _ = _parse_config(config)
+    service = _Service(config, workdir, args.max_workers)
     headers = {"content-type": "application/json"}
     limits = httpx.Limits(max_connections=32)
     try:
         with httpx.Client(timeout=600, limits=limits) as client:
             service.wait_ready(client)
-            ocr_body = json.dumps(
-                {"base64": base64.b64encode((FIXTURES / "game_race.jpg").read_bytes()).decode()}
-            ).encode()
+            ocr_body, ocr_dense_body = (
+                json.dumps(
+                    {"base64": base64.b64encode((FIXTURES / name).read_bytes()).decode()}
+                ).encode()
+                for name in ("game_race.jpg", "game_menu.png")
+            )
             match_body = (workdir / "match_body.json").read_bytes()
 
             def send_ocr() -> None:
                 client.post(
                     f"{service.base}/v1/ocr", content=ocr_body, headers=headers
+                ).raise_for_status()
+
+            def send_ocr_dense() -> None:
+                client.post(
+                    f"{service.base}/v1/ocr", content=ocr_dense_body, headers=headers
                 ).raise_for_status()
 
             def send_match() -> None:
@@ -183,6 +205,9 @@ def _measure(ocr_workers: int, args: argparse.Namespace, workdir: Path) -> dict[
                 merged = [v for per_client in samples for v in per_client]
                 result[f"ocr{clients}_rps"] = len(merged) / wall
                 result[f"ocr{clients}_p50"] = _latency(merged)[0]
+            send_ocr_dense()
+            dense, _ = _run_for(args.seconds, [send_ocr_dense])
+            result["ocr_dense_p50"] = _latency(dense[0])[0]
             mixed, wall = _run_for(args.seconds, [send_match, send_ocr, send_ocr])
             result["match_mixed_p50"], result["match_mixed_p95"] = _latency(mixed[0])
             result["match_mixed_rps"] = len(mixed[0]) / wall
@@ -195,13 +220,24 @@ def _measure(ocr_workers: int, args: argparse.Namespace, workdir: Path) -> dict[
 def main() -> int:
     make_stdout_safe()
     parser = argparse.ArgumentParser(description="OCR 进程隔离基准(真实服务 + 真实 PaddleOCR)")
-    parser.add_argument("--workers", default="0,1,2", help="要对比的 OYE_OCR_WORKERS 取值,逗号分隔")
+    parser.add_argument(
+        "--configs",
+        default="0,1,2",
+        help="要对比的配置,逗号分隔:进程数,或 进程数x线程数(如 0,2,2x2)",
+    )
     parser.add_argument("--seconds", type=float, default=15.0, help="每一项持续多少秒")
     parser.add_argument("--max-workers", type=int, default=4, help="服务的 OYE_MAX_WORKERS")
     args = parser.parse_args()
     if importlib.util.find_spec("paddleocr") is None:
         raise SystemExit("没装 OCR 依赖:先运行 uv sync --extra ocr")
-    settings = [int(v) for v in args.workers.split(",") if v.strip()]
+    configs = [v.strip() for v in args.configs.split(",") if v.strip()]
+    for config in configs:
+        try:  # 写错的配置在起服务之前就报出来
+            _parse_config(config)
+        except ValueError:
+            raise SystemExit(
+                f"配置 {config!r} 写法不对:应为 进程数 或 进程数x线程数,如 2 或 2x2"
+            ) from None
 
     source = cv2.imread(str(FIXTURES / "game_menu.png"), cv2.IMREAD_COLOR)
     if source is None:
@@ -238,11 +274,11 @@ def main() -> int:
             encoding="utf-8",
         )
 
-        results = {n: _measure(n, args, workdir) for n in settings}
+        results = {config: _measure(config, args, workdir) for config in configs}
 
     print(f"\n每项持续 {args.seconds:g} 秒;延迟单位 ms,吞吐单位 次/秒")
-    header = f"{'OYE_OCR_WORKERS':<28}" + "".join(f"{n:>12}" for n in settings)
-    print(header)
+    print("列:OCR 工作进程数(0 = 在服务进程内);带 x 的是「进程数x每个进程的推理线程数」")
+    print(f"{'':<28}" + "".join(f"{config:>10}" for config in configs))
     rows = [
         ("模板匹配单独 中位", "match_alone_p50", ".0f"),
         ("模板匹配单独 P95", "match_alone_p95", ".0f"),
@@ -256,11 +292,12 @@ def main() -> int:
         ("OCR 2 路 中位延迟", "ocr2_p50", ".0f"),
         ("OCR 4 路 吞吐", "ocr4_rps", ".2f"),
         ("OCR 4 路 中位延迟", "ocr4_p50", ".0f"),
+        ("文字多的图 1 路 中位延迟", "ocr_dense_p50", ".0f"),
     ]
     for label, key, fmt in rows:
         # 中文字符占两格:按显示宽度补齐,列才能对齐。
         pad = 28 - sum(2 if ord(ch) > 127 else 1 for ch in label)
-        print(label + " " * max(1, pad) + "".join(f"{results[n][key]:>12{fmt}}" for n in settings))
+        print(label + " " * max(1, pad) + "".join(f"{results[c][key]:>10{fmt}}" for c in configs))
     return 0
 
 
