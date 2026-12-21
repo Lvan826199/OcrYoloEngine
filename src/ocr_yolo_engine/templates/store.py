@@ -36,12 +36,12 @@ def normalize_scales(value: object) -> list[float]:
     """
     if isinstance(value, bool):
         raise ValueError("scales 必须是数字或数字列表")
-    items = [value] if isinstance(value, (int, float)) else value
-    if not isinstance(items, (list, tuple)) or not items:
+    items = [value] if isinstance(value, int | float) else value
+    if not isinstance(items, list | tuple) or not items:
         raise ValueError("scales 必须是非空的数字列表")
     scales: list[float] = []
     for item in items:
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
+        if isinstance(item, bool) or not isinstance(item, int | float):
             raise ValueError(f"scales 含非数字项:{item!r}")
         scale = float(item)
         if not math.isfinite(scale) or not 0 < scale <= MAX_TEMPLATE_SCALE:
