@@ -10,7 +10,7 @@ import numpy as np
 
 from ocr_yolo_engine.cache import CachedResult, compute_cache_key
 from ocr_yolo_engine.errors import EngineError, ErrorCode
-from ocr_yolo_engine.image.loader import decode_image_bytes, load_from_path
+from ocr_yolo_engine.image.loader import decode_image_bytes, read_path_bytes
 from ocr_yolo_engine.merge import merge_detections
 from ocr_yolo_engine.observability import metrics
 from ocr_yolo_engine.observability.logging import current_request_id
@@ -44,9 +44,8 @@ def _template_versions(ctx: AppContext, names: list[str]) -> dict[str, str]:
     return versions
 
 
-def _load_bytes_and_image(ctx: AppContext, req: RecognizeRequest) -> tuple[bytes, np.ndarray]:
-    """返回 (raw_bytes, bgr_image)。字节上限在图像解码前校验,防解压炸弹先吃内存。"""
-    max_bytes = ctx.settings.max_image_bytes
+def _load_bytes(ctx: AppContext, req: RecognizeRequest) -> bytes:
+    """按请求的图片来源取原始(压缩态)字节,不解码。"""
     if req.image.base64 is not None:
         import binascii
 
@@ -56,36 +55,34 @@ def _load_bytes_and_image(ctx: AppContext, req: RecognizeRequest) -> tuple[bytes
             else req.image.base64
         )
         try:
-            raw = base64.b64decode(payload, validate=True)
+            return base64.b64decode(payload, validate=True)
         except (binascii.Error, ValueError) as exc:
             raise EngineError(ErrorCode.INVALID_IMAGE, "base64 解码失败") from exc
-        enforce_byte_limit(raw, max_bytes=max_bytes)
-        img = decode_image_bytes(raw)
-        return raw, img
     assert req.image.path is not None
-    return load_from_path(req.image.path, ctx.settings.allowed_path_roots, max_bytes=max_bytes)
+    return read_path_bytes(
+        req.image.path, ctx.settings.allowed_path_roots, max_bytes=ctx.settings.max_image_bytes
+    )
 
 
 def run_recognition(
     ctx: AppContext,
     req: RecognizeRequest,
-    preloaded: tuple[bytes, np.ndarray] | None = None,
+    raw_bytes: bytes | None = None,
 ) -> RecognizeResponse:
-    """执行识别。preloaded=(原始字节, BGR 图) 时跳过加载解码(上传接口已解码,免重复)。"""
+    """执行识别。
+
+    raw_bytes 不为 None 时直接把它当作图片原始字节(上传接口用),不再读取 req.image。
+    """
     request_id = current_request_id()
-    raw_bytes, bgr = preloaded if preloaded is not None else _load_bytes_and_image(ctx, req)
-    enforce_limits(
-        raw_bytes,
-        bgr,
-        max_bytes=ctx.settings.max_image_bytes,
-        max_pixels=ctx.settings.max_image_pixels,
-    )
-    full_h, full_w = bgr.shape[:2]
+    raw = raw_bytes if raw_bytes is not None else _load_bytes(ctx, req)
+    # 字节上限先于哈希与解码:防解压炸弹先吃内存。
+    enforce_byte_limit(raw, max_bytes=ctx.settings.max_image_bytes)
 
     # 结果缓存守卫(外挂,不改核心计算):仅在缓存开启且非 off、非 debug 时生效。
     cache_on = ctx.settings.result_cache_size > 0 and req.cache != "off" and not req.debug
-    key = compute_cache_key(raw_bytes, req) if cache_on else None
-    # 读:仅 auto 模式读缓存(refresh 强制重算)。
+    key = compute_cache_key(raw, req) if cache_on else None
+    # 读:仅 auto 模式读缓存(refresh 强制重算)。缓存键只依赖原始字节与请求参数,
+    # 所以查缓存放在图像解码之前——命中时省掉整图解码(命中路径上最贵的一步)。
     if cache_on and key is not None and req.cache == "auto":
         hit = ctx.cache.get(key)
         if hit is not None:
@@ -99,8 +96,18 @@ def run_recognition(
                 merged=hit.merged,
             )
 
-    rgb = to_rgb(bgr)
-    cropped, offset = crop_roi(rgb, req.roi)
+    bgr = decode_image_bytes(raw)
+    enforce_limits(
+        raw,
+        bgr,
+        max_bytes=ctx.settings.max_image_bytes,
+        max_pixels=ctx.settings.max_image_pixels,
+    )
+    full_h, full_w = bgr.shape[:2]
+
+    # 先裁 ROI 再转通道:只转换真正要识别的区域,且识别器拿到的是连续内存。
+    region, offset = crop_roi(bgr, req.roi)
+    cropped = to_rgb(region)
 
     conf = (
         req.conf_threshold

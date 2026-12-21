@@ -32,12 +32,10 @@ def load_from_base64(b64: str) -> np.ndarray:
     return decode_image_bytes(data)
 
 
-def load_from_path(
-    path: str, allowed_roots: list[str], max_bytes: int | None = None
-) -> tuple[bytes, np.ndarray]:
-    """加载本地路径图片,返回 (原始字节, BGR 图像)。
+def read_path_bytes(path: str, allowed_roots: list[str], max_bytes: int | None = None) -> bytes:
+    """读取白名单内本地图片的原始字节(不解码)。
 
-    max_bytes 不为 None 时在解码前校验字节上限(防解压炸弹先吃内存)。
+    max_bytes 不为 None 时校验字节上限(防解压炸弹先吃内存)。
     """
     real = os.path.realpath(path)
     real_cmp = os.path.normcase(real)
@@ -54,4 +52,12 @@ def load_from_path(
         data = fh.read()
     if max_bytes is not None:
         enforce_byte_limit(data, max_bytes=max_bytes)
+    return data
+
+
+def load_from_path(
+    path: str, allowed_roots: list[str], max_bytes: int | None = None
+) -> tuple[bytes, np.ndarray]:
+    """加载本地路径图片,返回 (原始字节, BGR 图像);字节上限在解码前校验。"""
+    data = read_path_bytes(path, allowed_roots, max_bytes=max_bytes)
     return data, decode_image_bytes(data)

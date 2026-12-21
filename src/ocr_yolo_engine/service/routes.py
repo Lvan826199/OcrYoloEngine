@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 from typing import Any, Literal, cast
 
@@ -11,7 +10,6 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
-from ocr_yolo_engine.image.loader import decode_image_bytes
 from ocr_yolo_engine.observability import metrics
 from ocr_yolo_engine.pipeline_runner import run_recognition
 from ocr_yolo_engine.preprocessing.pipeline import enforce_byte_limit
@@ -33,6 +31,10 @@ router = APIRouter()
 # 各受保护路由共用的鉴权依赖
 _AUTH = [Depends(require_api_key)]
 
+# 上传接口的图片走原始字节直传管线,请求模型里的 image 字段只是占位(管线不读取它):
+# 省掉「为过 schema 把整个文件再 base64 编码一遍」的无用功。
+_UPLOADED_IMAGE = ImageInput(base64="uploaded-file")
+
 
 def _ctx(request: Request) -> AppContext:
     return cast(AppContext, request.app.state.ctx)
@@ -42,10 +44,10 @@ def _run(
     request: Request,
     req: RecognizeRequest,
     response: Response,
-    preloaded: tuple[bytes, Any] | None = None,
+    raw_bytes: bytes | None = None,
 ) -> RecognizeResponse:
     ctx = _ctx(request)
-    result = run_recognition(ctx, req, preloaded=preloaded)
+    result = run_recognition(ctx, req, raw_bytes=raw_bytes)
     # X-Cache 头:缓存关闭或本次 off → BYPASS;命中 → HIT;算了且缓存开 → MISS。
     if ctx.settings.result_cache_size == 0 or req.cache == "off":
         response.headers["X-Cache"] = "BYPASS"
@@ -190,15 +192,14 @@ async def recognize_upload(
     ),
 ) -> RecognizeResponse:
     data = await file.read()
+    # 字节上限最先校验(先于参数校验与解码);解码下沉到管线,缓存命中时可整个跳过。
     enforce_byte_limit(data, max_bytes=_ctx(request).settings.max_image_bytes)
-    img = decode_image_bytes(data)  # 解码一次,失败抛 INVALID_IMAGE;结果直接传给管线复用
-    b64 = base64.b64encode(data).decode()
     method_list = cast(list[Method], [m.strip() for m in methods.split(",") if m.strip()])
     template_list = [t.strip() for t in templates.split(",") if t.strip()] if templates else None
     class_list = [c.strip() for c in classes.split(",") if c.strip()] if classes else None
     try:
         req = RecognizeRequest(
-            image=ImageInput(base64=b64),
+            image=_UPLOADED_IMAGE,
             methods=method_list,
             model=model,
             templates=template_list,
@@ -213,7 +214,7 @@ async def recognize_upload(
         # 手工构造模型的校验失败不会被 FastAPI 自动接管,
         # 显式转成 RequestValidationError,与 JSON 接口一样返回 422。
         raise RequestValidationError(exc.errors()) from exc
-    return _run(request, req, response, preloaded=(data, img))
+    return _run(request, req, response, raw_bytes=data)
 
 
 @router.get(

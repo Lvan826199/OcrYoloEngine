@@ -637,3 +637,43 @@ def test_metrics_attributes_requests_to_named_caller(scene_with_target_b64):
     text = c.get("/metrics").text
     assert 'method="template",status="ok",caller="agent-01"' in text
     metrics.reset()
+
+
+def test_upload_shares_cache_with_json_request():
+    """同一张图先走 JSON(base64)再走文件上传:缓存键相同,上传请求直接命中。"""
+    c = make_client(result_cache_size=16)
+    img = make_scene_with_patch(SCENE_W, SCENE_H, (30, 40, 12, 12))
+    ok, buf = cv2.imencode(".png", img)
+    assert ok
+    raw = buf.tobytes()
+    r1 = c.post(
+        "/v1/recognize",
+        json={
+            "image": {"base64": base64.b64encode(raw).decode()},
+            "methods": ["template"],
+            "templates": [TEMPLATE_NAME],
+        },
+    )
+    assert r1.status_code == 200
+    assert r1.headers["X-Cache"] == "MISS"
+    r2 = c.post(
+        "/v1/recognize/upload",
+        files={"file": ("scene.png", raw, "image/png")},
+        data={"methods": "template", "templates": TEMPLATE_NAME},
+    )
+    assert r2.status_code == 200
+    assert r2.headers["X-Cache"] == "HIT"
+    assert r2.json()["from_cache"] is True
+    assert r2.json()["method_results"] == r1.json()["method_results"]
+    assert r2.json()["image_size"] == [SCENE_W, SCENE_H]
+
+
+def test_upload_undecodable_file_returns_400(client):
+    """上传的文件不是图片:统一错误契约 400 INVALID_IMAGE(解码已下沉到管线,契约不变)。"""
+    r = client.post(
+        "/v1/recognize/upload",
+        files={"file": ("note.txt", b"this is not an image", "text/plain")},
+        data={"methods": "template", "templates": TEMPLATE_NAME},
+    )
+    assert r.status_code == 400
+    assert r.json()["error_code"] == "INVALID_IMAGE"
