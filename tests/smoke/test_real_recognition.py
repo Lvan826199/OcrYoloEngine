@@ -271,6 +271,93 @@ def test_yolo_game_race_real():
     assert abs(cy - want["center"][1]) <= tol
 
 
+def test_missing_or_broken_weights_are_reported_clearly_real(tmp_path, monkeypatch, capsys):
+    """真实的服务装配 + 真实的 ultralytics:登记的权重文件不存在、或文件不是权重时,
+    检测请求得到点名模型与文件的 MODEL_LOAD_FAILED(而不是含糊的「服务内部错误」);
+    把真正的权重放到位之后,服务不用重启,下一次请求就能检测。"""
+    pytest.importorskip("ultralytics")
+    import base64
+    import json
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+    from ultralytics import YOLO
+
+    from ocr_yolo_engine import cli
+    from ocr_yolo_engine.service.app import create_app
+    from ocr_yolo_engine.service.deps import build_context
+    from ocr_yolo_engine.settings import Settings
+
+    try:
+        real = YOLO("yolov8n.pt")
+    except Exception as exc:  # noqa: BLE001 - 权重下载/联网失败时优雅跳过
+        pytest.skip(f"无法获取 yolov8n 权重:{exc}")
+
+    gone, broken = tmp_path / "gone.pt", tmp_path / "broken.pt"
+    broken.write_bytes(b"this is not a weights file")
+    (tmp_path / "models.yaml").write_text(
+        "models:\n"
+        f"  gone:\n    path: {json.dumps(str(gone))}\n    version: v1\n"
+        "    classes:\n      0: person\n"
+        f"  broken:\n    path: {json.dumps(str(broken))}\n    version: v1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "templates.yaml").write_text("templates: {}\n", encoding="utf-8")
+    ctx = build_context(
+        Settings(
+            api_keys=[],
+            allowed_path_roots=[],
+            models_config_path=str(tmp_path / "models.yaml"),
+            templates_config_path=str(tmp_path / "templates.yaml"),
+            managed_templates_dir=str(tmp_path / "managed"),
+        )
+    )
+    client = TestClient(create_app(ctx=ctx))
+    scene = Path(__file__).resolve().parent.parent / "fixtures" / "game_race.jpg"
+    image = {"base64": base64.b64encode(scene.read_bytes()).decode()}
+
+    def detect(model: str):
+        return client.post("/v1/detect", json={"image": image, "model": model})
+
+    try:
+        missing = detect("gone")
+        assert missing.status_code == 500, missing.text
+        body = missing.json()
+        assert body["error_code"] == "MODEL_LOAD_FAILED"
+        assert body["message"] == f"模型 gone 的权重文件不存在:{gone}"
+        assert body["details"]["model"] == "gone" and body["details"]["reason"]
+
+        unreadable = detect("broken")
+        assert unreadable.status_code == 500, unreadable.text
+        body = unreadable.json()
+        assert body["error_code"] == "MODEL_LOAD_FAILED"
+        assert body["message"] == f"模型 broken 的权重文件加载失败:{broken}"
+        assert body["details"]["reason"], "要带上训练框架给的原因"
+
+        assert client.post("/v1/models/broken/reload").json()["error_code"] == "MODEL_LOAD_FAILED"
+
+        # 命令行单图识别遇到同样的问题:两行说明,不是一屏调用栈
+        monkeypatch.setenv("OYE_MODELS_CONFIG_PATH", str(tmp_path / "models.yaml"))
+        monkeypatch.setenv("OYE_TEMPLATES_CONFIG_PATH", str(tmp_path / "templates.yaml"))
+        monkeypatch.setenv("OYE_MANAGED_TEMPLATES_DIR", str(tmp_path / "managed"))
+        capsys.readouterr()
+        assert cli.main(["infer", str(scene), "--methods", "yolo", "--model", "gone"]) == 1
+        printed = capsys.readouterr()
+        assert printed.out == ""
+        lines = printed.err.strip().splitlines()
+        assert lines[0] == f"识别失败(MODEL_LOAD_FAILED):模型 gone 的权重文件不存在:{gone}"
+        assert len(lines) == 2 and lines[1].startswith("  详情:"), printed.err
+
+        real.save(str(gone))  # 把真正的权重放到登记的位置
+        fixed = detect("gone")
+        assert fixed.status_code == 200, fixed.text
+        result = fixed.json()["method_results"]["yolo"]
+        assert result["model_version"] == "v1"
+        assert any(d["label"] == "person" for d in result["detections"]), result["detections"]
+    finally:
+        ctx.close()
+
+
 def test_template_real_http_e2e():
     """真实 TestClient + 真实模板:无重依赖,完整 HTTP 跑通模板匹配。"""
     from tests.conftest import PATCH_CENTER, SCENE_H, SCENE_W, TEMPLATE_NAME, make_client
@@ -662,6 +749,9 @@ def test_service_logs_survive_real_ocr_load(tmp_path, ocr_workers):
     进程内(0)时,受影响的是访问日志——OCR 请求本身和之后的请求都必须有记录;OCR 在工作进程里
     (1,并配了 2 个推理线程)时,工作进程加载引擎后打的结论(线程数配置生效还是回退)必须能在
     服务日志里看到。
+
+    反过来,PaddleOCR 自己的调试输出(加载时一行参数、每次识别三行各阶段耗时)不该出现在
+    服务的输出里:它们不是 JSON,每个文字识别请求三行。
     """
     pytest.importorskip("paddleocr")
     import base64
@@ -685,6 +775,8 @@ def test_service_logs_survive_real_ocr_load(tmp_path, ocr_workers):
         service.stop()
 
     assert service.access_log() == [("/ready", 200), ("/v1/ocr", 200), ("/ready", 200)]
+    chatter = [line for line in service.log_text().splitlines() if "ppocr DEBUG" in line]
+    assert chatter == [], f"PaddleOCR 的调试输出混进了服务日志:{chatter[:3]}"
 
     engine_log = [
         (record["level"], record["message"])
@@ -730,3 +822,53 @@ def test_mcp_stdio_with_real_ocr_keeps_stdout_protocol_only(tmp_path, ocr_worker
 
     assert len(texts[0]) >= 3 and texts[0] == texts[1]
     assert process.not_protocol == []
+
+
+def test_cli_infer_with_real_ocr_prints_only_the_result(tmp_path):
+    """真实 `ocr-yolo infer` 进程 + 真实 PaddleOCR:标准输出只有结果这一份 JSON。
+
+    PaddleOCR 加载时往标准输出打一行参数、每次识别打三行耗时,第一次使用还有下载模型的提示;
+    混在结果前面的话,`ocr-yolo infer ... | jq`、`json.loads(标准输出)` 这类用法全都读不了。
+    """
+    pytest.importorskip("paddleocr")
+    import json
+    import os
+    import subprocess
+    import sys
+
+    from tests.fixtures.http_service import FIXTURES
+
+    root = FIXTURES.parents[1]
+    (tmp_path / "templates.yaml").write_text("templates: {}\n", encoding="utf-8")
+    (tmp_path / "models.yaml").write_text("models: {}\n", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(
+            [str(root / "src"), str(root), os.environ.get("PYTHONPATH", "")]
+        ),
+        "PYTHONIOENCODING": "utf-8",
+        "OYE_TEMPLATES_CONFIG_PATH": str(tmp_path / "templates.yaml"),
+        "OYE_MODELS_CONFIG_PATH": str(tmp_path / "models.yaml"),
+        "OYE_MANAGED_TEMPLATES_DIR": str(tmp_path / "managed"),
+    }
+
+    done = subprocess.run(
+        [sys.executable, "-m", "ocr_yolo_engine.cli", "infer"]
+        + [str(FIXTURES / "game_race.jpg"), "--methods", "ocr"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        cwd=tmp_path,
+        timeout=900,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+
+    if done.returncode == 1 and "识别失败" in done.stderr:
+        pytest.skip(f"无法获取 PaddleOCR 模型:{done.stderr[:300]}")
+    assert done.returncode == 0, done.stderr[-2000:]
+    body = json.loads(done.stdout)  # 混进任何别的内容,这里就解析不了
+    assert len(body["method_results"]["ocr"]["detections"]) >= 3
+    assert "ppocr" not in done.stdout
