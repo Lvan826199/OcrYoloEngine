@@ -4,8 +4,10 @@ Python 的线程要轮流拿到 GIL 才能执行。底层库在长时间计算�
 其他请求(模板匹配、健康检查、收发 HTTP)都会跟着卡住——并发线程再多也没用。
 
 做法:后台线程跑真实推理(真实识别器 + 入库的真实截图),主线程每 1 毫秒醒一次,
-记录「本该 1 毫秒却实际隔了多久」。最长停顿只有几毫秒 = 推理期间释放了 GIL;
-达到几百毫秒 = 推理全程占着 GIL。
+记录「本该 1 毫秒却实际隔了多久」,把明显超时的间隔累加成「被卡住的时长」。
+结论看占比(被卡住的时长 ÷ 推理耗时):接近 0 = 推理期间释放了 GIL;过半 = 推理大部分
+时间占着 GIL。不能只看「最长一次停顿」——推理本身很快时(例如 Linux 上一次 OCR 约
+180 毫秒),单次停顿不到 100 毫秒,但加起来仍然占了推理时间的近九成。
 
 用法(在仓库根目录;ocr / yolo 需要装对应的可选依赖,没装会跳过):
   uv run python scripts/probe_gil.py                           # 默认测 ocr 与 template
@@ -37,6 +39,9 @@ from ocr_yolo_engine.templates.store import TemplateSpec, TemplateStore
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 # 停顿超过这个值就算「被卡住」(正常的线程切换间隔是 5 毫秒量级)。
 STALL_MS = 20.0
+# 被卡住的时长占推理耗时的比例:超过 HELD 判定为占着 GIL,低于 FREE 判定为会释放。
+HELD_RATIO = 0.5
+FREE_RATIO = 0.1
 
 
 def _measure(work: Callable[[], object]) -> tuple[float, float, float]:
@@ -64,6 +69,16 @@ def _measure(work: Callable[[], object]) -> tuple[float, float, float]:
     thread.join()
     stalled = sum(gap for gap in gaps if gap > STALL_MS)
     return wall[0], max(gaps, default=0.0), stalled
+
+
+def verdict(wall_ms: float, stalled_ms: float) -> str:
+    """按「被卡住的时长占推理耗时的比例」下结论。"""
+    ratio = stalled_ms / wall_ms if wall_ms > 0 else 0.0
+    if ratio >= HELD_RATIO:
+        return "推理期间大部分时间占着 GIL"
+    if ratio <= FREE_RATIO:
+        return "推理期间会释放 GIL"
+    return "推理期间有一部分时间占着 GIL"
 
 
 def _load_rgb(name: str) -> np.ndarray:
@@ -112,7 +127,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="诊断:识别推理期间是否一直占着 GIL")
     parser.add_argument("--methods", default="ocr,template", help="逗号分隔:ocr / yolo / template")
     parser.add_argument(
-        "--rounds", type=int, default=3, help="每种方式测几轮(取最长停顿最大的一轮)"
+        "--rounds", type=int, default=3, help="每种方式测几轮(取被卡住占比最高的一轮)"
     )
     args = parser.parse_args()
 
@@ -133,11 +148,11 @@ def main() -> int:
                 print(f"{method}: 跳过({exc.message})")
                 continue
             rounds = [_measure(work) for _ in range(args.rounds)]
-            wall, longest, stalled = max(rounds, key=lambda item: item[1])
-            verdict = "推理期间占着 GIL" if longest > STALL_MS * 5 else "推理期间会释放 GIL"
+            wall, longest, stalled = max(rounds, key=lambda item: item[2] / max(item[0], 1e-9))
+            share = stalled / wall if wall > 0 else 0.0
             print(
-                f"{method}: 单次推理 {wall:.0f} ms;其他线程最长停顿 {longest:.0f} ms,"
-                f"被卡住累计 {stalled:.0f} ms → {verdict}"
+                f"{method}: 单次推理 {wall:.0f} ms;其他线程被卡住累计 {stalled:.0f} ms"
+                f"(占 {share:.0%}),最长一次停顿 {longest:.0f} ms → {verdict(wall, stalled)}"
             )
     return 0
 
