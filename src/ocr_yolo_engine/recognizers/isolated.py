@@ -199,7 +199,8 @@ class ProcessIsolatedRecognizer(Recognizer):
     # 并发由工作进程池自己承载:执行器按 max_concurrency(= 工作进程数)发放名额。
     requires_serial_inference = False
 
-    # 同一时刻只有一个线程在拉起进程(握手等待不在锁内,多个工作进程可以同时加载模型)。
+    # 同一时刻只有一个线程在拉起进程(握手等待不在锁内,多个工作进程可以同时加载模型——
+    # 第一个除外,见 _start_worker)。
     _spawn_lock = threading.Lock()
 
     def __init__(
@@ -231,6 +232,9 @@ class ProcessIsolatedRecognizer(Recognizer):
         self._count = 0  # 已就绪的 + 正在启动的工作进程数
         self._spawned = 0  # 累计拉起过多少个工作进程(含启动失败的)
         self._closed = False
+        # 第一个工作进程单独启动(见 _start_worker);有过一个就绪的之后,其余的可以同时启动。
+        self._first_start = threading.Lock()
+        self._ever_ready = False
 
     # ---------- 对外 ----------
 
@@ -410,6 +414,23 @@ class ProcessIsolatedRecognizer(Recognizer):
     # ---------- 进程生命周期 ----------
 
     def _start_worker(self) -> _Worker:
+        """拉起一个工作进程,等它就绪。还没有任何一个就绪过时,一次只拉起一个。
+
+        识别器第一次加载时可能要下载模型文件(PaddleOCR 就是),几个进程同时下载会互相踩:
+        实测全新的环境里两个工作进程同时启动,一个成功,另一个报 FileNotFoundError(下载用的
+        临时文件被对方挪走了)。第一个就绪说明文件已经在了,之后的照常同时启动。
+        """
+        if not self._ever_ready:
+            with self._first_start:
+                if not self._ever_ready:
+                    if self._closed:  # 等前一个启动的工夫,服务关停了
+                        raise self._closing_error()
+                    worker = self._launch()
+                    self._ever_ready = True
+                    return worker
+        return self._launch()
+
+    def _launch(self) -> _Worker:
         if self._precheck is not None:
             self._precheck()
         started = time.perf_counter()

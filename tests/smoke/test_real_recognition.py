@@ -655,6 +655,59 @@ def test_ocr_process_isolation_matches_in_process_real():
     assert host.stats()["alive"] == 0
 
 
+def test_two_ocr_workers_starting_cold_together_real(tmp_path):
+    """全新的环境(PaddleOCR 的模型还没下载)+ 两个文字识别工作进程,两个请求同时到:都要成功。
+
+    PaddleOCR 下载模型时先写一个固定名字的临时文件,再挪成正式的名字;两个工作进程同时下载,
+    后挪的那个报 FileNotFoundError——修复前这里是一个 200、一个
+    `500 INTERNAL: ocr 工作进程启动失败:FileNotFoundError …ch_PP-OCRv4_det_infer.tar.tmp`。
+    服务进程的家目录指到一个空目录,等于一台从没跑过文字识别的机器。
+    """
+    pytest.importorskip("paddleocr")
+    import base64
+    import threading
+
+    from tests.fixtures.http_service import FIXTURES, ServiceProcess
+
+    home = tmp_path / "home"
+    home.mkdir()
+    service = ServiceProcess(
+        tmp_path,
+        {
+            "HOME": str(home),
+            "USERPROFILE": str(home),  # Windows 上「家目录」看的是它
+            "OYE_OCR_WORKERS": "2",
+            "OYE_REQUEST_TIMEOUT_S": "900",  # 头一个请求要等模型下载完
+        },
+    )
+    image = base64.b64encode((FIXTURES / "game_race.jpg").read_bytes()).decode()
+    answers: list[tuple[int, object]] = []
+
+    def ask() -> None:
+        answers.append(service.request("POST", "/v1/ocr", {"base64": image}, timeout=900))
+
+    try:
+        service.wait_ready()
+        threads = [threading.Thread(target=ask) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(900)
+    finally:
+        service.stop()
+
+    assert len(answers) == 2
+    if all(status != 200 and "Download" in str(body) for status, body in answers):
+        pytest.skip(f"无法获取 PaddleOCR 模型:{str(answers[0][1])[:300]}")
+    assert [status for status, _ in answers] == [200, 200], answers
+    texts = [
+        [d["text"] for d in body["method_results"]["ocr"]["detections"]]  # type: ignore[index]
+        for _, body in answers
+    ]
+    assert texts[0] == texts[1] and len(texts[0]) >= 3
+    assert (home / ".paddleocr").is_dir(), "对照前提:模型确实是这次下载到空的家目录里的"
+
+
 # 在全新的进程里跑 OCR 工作进程的识别器工厂(与真实的工作进程一样,不带别的进程已加载的库),
 # 把结论以一行 JSON 打到标准输出(json.dumps 默认转义非 ASCII,不受输出编码影响)。
 _OCR_FACTORY_PROBE = """

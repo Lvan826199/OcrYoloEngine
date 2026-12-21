@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
+import time
 from pathlib import Path
 from typing import Any
 
@@ -96,3 +98,33 @@ def missing_dependency() -> TemplateRecognizer:
 def broken() -> TemplateRecognizer:
     """建识别器时抛未预期的异常。"""
     raise RuntimeError("boom")
+
+
+def downloading_template_recognizer(
+    template_path: str, assets: str, hold_s: float = 1.0
+) -> TemplateRecognizer:
+    """建识别器之前先把它要用的文件「下载」到 assets 目录,做法与 PaddleOCR 下载模型相同:
+
+    正式的文件不在,就往一个固定名字的临时文件里写,写完再挪成正式的名字。几个进程同时这样做
+    会互相踩——真实的 PaddleOCR 上,后挪的那个进程报 FileNotFoundError(临时文件已经被挪走)。
+    每个进程把自己「开始 / 结束」的时刻记在 assets 目录里,供用例核对谁和谁是同时在加载。
+    """
+    started = time.time()
+    final = Path(assets) / "model.bin"
+    if not final.exists():
+        temporary = Path(assets) / "model.bin.tmp"
+        temporary.write_bytes(b"model")
+        time.sleep(hold_s)  # 下载要花时间
+        shutil.move(str(temporary), str(final))
+    else:
+        time.sleep(hold_s)  # 文件已经在了:只是加载,同样要花时间
+    (Path(assets) / f"loaded-{os.getpid()}.txt").write_text(f"{started} {time.time()}")
+    return template_recognizer(template_path)
+
+
+def fails_once_template_recognizer(template_path: str, marker: str) -> TemplateRecognizer:
+    """第一次建识别器时失败(并留下标记),之后都成功。"""
+    if not Path(marker).exists():
+        Path(marker).touch()
+        raise RuntimeError("第一次加载失败")
+    return template_recognizer(template_path)

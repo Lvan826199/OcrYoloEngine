@@ -200,6 +200,97 @@ def test_concurrent_requests_run_in_separate_workers(template_path, big_scene):
         host.close()
 
 
+def _make_downloading(
+    template_path: str, assets: Path, workers: int, hold_s: float
+) -> ProcessIsolatedRecognizer:
+    return ProcessIsolatedRecognizer(
+        f"{_FACTORIES}:downloading_template_recognizer",
+        name="template",
+        factory_kwargs={"template_path": template_path, "assets": str(assets), "hold_s": hold_s},
+        workers=workers,
+    )
+
+
+def _load_times(assets: Path) -> list[tuple[float, float]]:
+    """各个工作进程加载识别器的(开始, 结束)时刻,按开始的先后排。"""
+    spans = []
+    for record in assets.glob("loaded-*.txt"):
+        started, ended = record.read_text().split()
+        spans.append((float(started), float(ended)))
+    return sorted(spans)
+
+
+def _infer_together(host: ProcessIsolatedRecognizer, scene: np.ndarray, count: int) -> list:
+    """count 个请求同时发出;返回每个请求的结果(检出列表,或抛出的异常)。"""
+    outcomes: list = []
+
+    def call() -> None:
+        try:
+            outcomes.append(host.infer(scene, _ctx()))
+        except Exception as exc:  # noqa: BLE001 - 用例要看到每个请求各自的结局
+            outcomes.append(exc)
+
+    threads = [threading.Thread(target=call) for _ in range(count)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    return outcomes
+
+
+def test_first_worker_starts_alone_so_first_time_downloads_do_not_collide(
+    tmp_path, template_path, scene
+):
+    """全新的环境里两个请求同时到:两个工作进程不能同时去下载识别器要用的文件。
+
+    真实的 PaddleOCR 上实测过(OYE_OCR_WORKERS=2、模型还没下载):一个请求成功,另一个
+    `INTERNAL: ocr 工作进程启动失败:FileNotFoundError …ch_PP-OCRv4_det_infer.tar.tmp`。
+    """
+    host = _make_downloading(template_path, tmp_path, workers=2, hold_s=1.0)
+    try:
+        outcomes = _infer_together(host, scene, 2)
+
+        expected = template_recognizer(template_path).infer(scene, _ctx())
+        assert outcomes == [expected, expected]
+        assert host.stats()["alive"] == 2
+    finally:
+        host.close()
+
+
+def test_only_the_first_worker_waits_the_rest_start_together(tmp_path, template_path, scene):
+    """单独启动的只有第一个:它就绪之后,其余的同时加载,不是一个接一个。"""
+    host = _make_downloading(template_path, tmp_path, workers=3, hold_s=2.0)
+    try:
+        outcomes = _infer_together(host, scene, 3)
+
+        assert all(isinstance(found, list) for found in outcomes), outcomes
+        first, second, third = _load_times(tmp_path)
+        assert first[1] <= second[0]  # 第一个加载完,后面的才开始
+        assert third[0] < second[1]  # 后两个的加载时间是重叠的
+    finally:
+        host.close()
+
+
+def test_a_failed_first_start_does_not_hold_up_the_next_one(tmp_path, template_path, scene):
+    host = ProcessIsolatedRecognizer(
+        f"{_FACTORIES}:fails_once_template_recognizer",
+        name="template",
+        factory_kwargs={"template_path": template_path, "marker": str(tmp_path / "tried")},
+        workers=2,
+    )
+    try:
+        with pytest.raises(EngineError) as info:
+            host.infer(scene, _ctx())
+        assert info.value.code is ErrorCode.INTERNAL and "第一次加载失败" in info.value.message
+
+        outcomes = _infer_together(host, scene, 2)  # 上一次没成,这一次仍然是一个先来、另一个等
+
+        assert all(isinstance(found, list) for found in outcomes), outcomes
+        assert host.stats()["alive"] == 2
+    finally:
+        host.close()
+
+
 def test_single_worker_serves_concurrent_requests_one_by_one(host, scene):
     """workers=1:同时到来的请求排队共用一个工作进程,不会多起进程。"""
     results: list[list] = []
