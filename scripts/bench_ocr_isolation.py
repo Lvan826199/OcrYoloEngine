@@ -11,8 +11,9 @@ PaddleOCR 推理期间几乎全程占着 GIL。OCR 留在服务进程内时,同�
 2. OCR 单独跑:1 / 2 / 4 路并发的每秒完成数与延迟(文字少的赛车截图),外加一张文字多的
    菜单截图的单路延迟;
 3. 混合:2 路 OCR 不停地发,同时发模板匹配请求——看模板匹配被拖慢多少;
-4. 跑完后服务进程与单个 OCR 工作进程各占多少内存(Windows 上不量);
-5. 配了线程数的,当前 paddle 构建是否真的支持(不支持时服务会自动按不配置处理)。
+4. 第一个 OCR 请求要等多久(加载模型;隔离模式下还包括启动工作进程);
+5. 跑完后服务进程与单个 OCR 工作进程各占多少内存(Windows 上不量);
+6. 配了线程数的,当前 paddle 构建是否真的支持(不支持时服务会自动按不配置处理)。
 
 配置写成「进程数」或「进程数x线程数」:0 = OCR 在服务进程内;2 = 2 个工作进程、不配线程数;
 2x2 = 2 个工作进程、每个 2 个推理线程。
@@ -254,16 +255,19 @@ def _measure(config: str, args: argparse.Namespace, workdir: Path) -> dict[str, 
                     f"{service.base}/v1/match", content=match_body, headers=headers
                 ).raise_for_status()
 
-            # 预热:模型加载(及工作进程启动)不计入。隔离模式下并发发几轮,直到工作进程全部就绪。
+            # 预热:模型加载(及工作进程启动)不计入延迟与吞吐;第一个 OCR 请求的耗时单独记一行。
+            # 隔离模式下再并发发几轮,直到工作进程全部就绪。
             send_match()
+            first_started = time.perf_counter()
             send_ocr()
+            first_ocr_s = time.perf_counter() - first_started
             for _ in range(6):
                 if ocr_workers <= 1 or _ocr_workers_started(client, service.base) >= ocr_workers:
                     break
                 _run_for(1.0, [send_ocr] * ocr_workers)
             _run_for(2.0, [send_ocr] * max(1, min(ocr_workers, 4)))
 
-            result: dict[str, float] = {}
+            result: dict[str, float] = {"first_ocr_s": first_ocr_s}
             alone, _ = _run_for(args.seconds, [send_match])
             result["match_alone_p50"], result["match_alone_p95"] = _latency(alone[0])
             for clients in (1, 2, 4):
@@ -364,6 +368,7 @@ def main() -> int:
         ("OCR 4 路 吞吐", "ocr4_rps", ".2f"),
         ("OCR 4 路 中位延迟", "ocr4_p50", ".0f"),
         ("文字多的图 1 路 中位延迟", "ocr_dense_p50", ".0f"),
+        ("首个 OCR 请求 秒", "first_ocr_s", ".1f"),
         ("服务进程内存 MB", "service_mb", ".0f"),
         ("单个 OCR 工作进程内存 MB", "worker_mb", ".0f"),
         ("线程数配置生效(1 是 0 否)", "threads_applied", ".0f"),
