@@ -34,10 +34,12 @@ _SCORE_SLACK = 4e-7
 _SAMPLE_TARGET = 32768
 # 框数不超过此值时用逐对 Python 循环(小输入下比 numpy 的调用开销更省),否则向量化。
 _NMS_VECTORIZE_MIN = 32
-# 单个匹配任务的峰值内存按「场景像素数 × 此系数」估算
-# (matchTemplate 内部两张 float64 积分图 + float32 结果图 + 候选掩码)。
+# 单个匹配任务的峰值内存按「场景像素数 × 此系数」估算,取最保守的情形:
+# matchTemplate 走通用路径时内部有两张 float64 积分图,加 float32 结果图与候选掩码。
+# (带 IPP 的 x86 构建对小模板实测只有约 5 字节/像素;大模板或无 IPP 的构建约 25。)
 _TASK_BYTES_PER_PIXEL = 24
-# 一次 infer 内并行任务的内存预算:大图自动降并行度,避免几路同时各占数百 MB。
+# 并行的内存预算,用在两处:一次 infer 的并行度上限(大图自动降并行度),
+# 以及所有请求共用的帮手线程额度(并行带来的额外内存有全局上限,不随并发请求数放大)。
 _PARALLEL_MEMORY_BUDGET = 768 * 1024 * 1024
 # 场景小于此像素数时不值得跨线程(调度开销与计算本身同量级),直接在调用线程里算。
 _INLINE_PIXELS = 256 * 256
@@ -49,6 +51,38 @@ T = TypeVar("T")
 
 _pool_lock = threading.Lock()
 _pool: ThreadPoolExecutor | None = None
+
+
+class _HelperBudget:
+    """并行帮手线程的全局内存额度(进程内所有请求共用)。
+
+    调用线程自己干活不记账(内存占用与不并行时一致);只有额外借来的帮手线程按任务的
+    估算内存占用额度。额度不够时帮手直接收工,把活留给调用线程——最差退回串行。
+    """
+
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self._used = 0
+        self._lock = threading.Lock()
+
+    @property
+    def used(self) -> int:
+        with self._lock:
+            return self._used
+
+    def try_acquire(self, cost: int) -> bool:
+        with self._lock:
+            if self._used + cost > self._limit:
+                return False
+            self._used += cost
+            return True
+
+    def release(self, cost: int) -> None:
+        with self._lock:
+            self._used -= cost
+
+
+_helper_budget = _HelperBudget(_PARALLEL_MEMORY_BUDGET)
 
 
 def _cpu_count() -> int:
@@ -77,10 +111,12 @@ def _match_pool() -> ThreadPoolExecutor:
         return _pool
 
 
-def _run_jobs(jobs: list[Callable[[], T]], parallel: int) -> list[T]:
+def _run_jobs(jobs: list[Callable[[], T]], parallel: int, cost: int = 0) -> list[T]:
     """按原顺序返回各任务结果;parallel>1 时借匹配线程池并行。
 
     调用线程自己也参与消化任务:池被其他请求占满时不会空等,最差退化为串行。
+    cost 是单个任务的估算内存(字节):每个帮手线程干活期间占用这么多全局额度,
+    占不到就不接活。
     """
     if parallel <= 1 or len(jobs) <= 1:
         return [job() for job in jobs]
@@ -101,8 +137,18 @@ def _run_jobs(jobs: list[Callable[[], T]], parallel: int) -> list[T]:
                 pending.clear()
                 return
 
+    budget = _helper_budget
+
+    def help_drain() -> None:
+        if not budget.try_acquire(cost):
+            return
+        try:
+            drain()
+        finally:
+            budget.release(cost)
+
     pool = _match_pool()
-    helpers = [pool.submit(drain) for _ in range(min(parallel, len(jobs)) - 1)]
+    helpers = [pool.submit(help_drain) for _ in range(min(parallel, len(jobs)) - 1)]
     drain()
     for helper in helpers:
         # 还没轮到执行的帮手直接取消(活已被干完);已在跑的等它收尾。
@@ -293,7 +339,10 @@ class TemplateRecognizer(Recognizer):
                 task_owner.append(owner)
 
         per_template: list[list[Box]] = [[] for _ in ctx.templates]
-        outputs = _run_jobs(jobs, self._parallelism(scene_h * scene_w))
+        scene_pixels = scene_h * scene_w
+        outputs = _run_jobs(
+            jobs, self._parallelism(scene_pixels), cost=scene_pixels * _TASK_BYTES_PER_PIXEL
+        )
         for owner, boxes in zip(task_owner, outputs, strict=True):
             # 同一模板的各尺度候选按尺度顺序拼接,NMS 的并列次序由此确定。
             per_template[owner].extend(boxes)

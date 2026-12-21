@@ -357,3 +357,127 @@ def test_template_scales_param_invalid_raises(tmp_path):
         TemplateRecognizer(store=store).infer(
             rgb, InferContext(conf_threshold=0.25, templates=["enlarged"])
         )
+
+
+def test_helper_threads_are_bounded_by_global_memory_budget(monkeypatch):
+    """并行帮手按任务的估算内存占用全局额度:额度不够时帮手不接活,任务全由调用线程
+    自己干完(最差退回串行,结果与顺序不变);额度充裕时帮手确实参与。真实线程。"""
+    import threading
+
+    from ocr_yolo_engine.recognizers import template as tm
+
+    def job() -> str:
+        time.sleep(0.01)
+        return threading.current_thread().name
+
+    me = threading.current_thread().name
+    budget = tm._HelperBudget(limit=100)
+    monkeypatch.setattr(tm, "_helper_budget", budget)
+
+    # 每个任务估 60:额度 100 只容得下 1 个帮手 → 至多两个线程在干活。
+    names = tm._run_jobs([job] * 12, parallel=6, cost=60)
+    assert len(names) == 12
+    assert me in names
+    assert len(set(names)) <= 2
+    assert budget.used == 0
+
+    # 单个任务的估算就超过额度:帮手全部收工,调用线程独自完成。
+    assert set(tm._run_jobs([job] * 6, parallel=6, cost=101)) == {me}
+    assert budget.used == 0
+
+    # 额度充裕:帮手参与,并行生效。
+    monkeypatch.setattr(tm, "_helper_budget", tm._HelperBudget(limit=10_000))
+    assert len(set(tm._run_jobs([job] * 12, parallel=6, cost=60))) > 1
+
+
+def test_helper_budget_is_shared_across_concurrent_requests(monkeypatch):
+    """额度是全局的:几个请求同时并行匹配时,帮手线程的总数仍受同一个额度约束
+    (并行带来的额外内存不随并发请求数放大)。真实线程。"""
+    import threading
+
+    from ocr_yolo_engine.recognizers import template as tm
+
+    budget = tm._HelperBudget(limit=100)
+    monkeypatch.setattr(tm, "_helper_budget", budget)
+    lock = threading.Lock()
+    state = {"helpers": 0, "peak": 0}
+    totals: list[int] = []
+
+    def job() -> int:
+        helper = threading.current_thread().name.startswith("oye-match")
+        if helper:
+            with lock:
+                state["helpers"] += 1
+                state["peak"] = max(state["peak"], state["helpers"])
+        time.sleep(0.01)
+        if helper:
+            with lock:
+                state["helpers"] -= 1
+        return 1
+
+    def request() -> None:
+        totals.append(sum(tm._run_jobs([job] * 16, parallel=4, cost=40)))
+
+    callers = [threading.Thread(target=request) for _ in range(3)]
+    for caller in callers:
+        caller.start()
+    for caller in callers:
+        caller.join()
+
+    assert totals == [16, 16, 16]
+    # 额度 100、每个任务估 40:三个请求合计至多 2 个帮手同时在跑。
+    assert 1 <= state["peak"] <= 2
+    assert budget.used == 0
+
+
+def test_helper_budget_released_when_job_fails(monkeypatch):
+    """任务抛错时帮手占用的额度必须归还,否则之后的请求会永久退化为串行。"""
+    from ocr_yolo_engine.recognizers import template as tm
+
+    budget = tm._HelperBudget(limit=1000)
+    monkeypatch.setattr(tm, "_helper_budget", budget)
+
+    def job(i: int):
+        def run() -> int:
+            time.sleep(0.005)
+            if i % 5 == 4:
+                raise RuntimeError("匹配失败")
+            return i
+
+        return run
+
+    with pytest.raises(RuntimeError, match="匹配失败"):
+        tm._run_jobs([job(i) for i in range(40)], parallel=4, cost=100)
+    assert budget.used == 0
+
+
+def test_recognizer_charges_scene_memory_and_survives_exhausted_budget(tmp_path, monkeypatch):
+    """真实识别器:帮手按「场景像素数 × 每像素系数」记账;额度耗尽时结果与串行完全相同。"""
+    from ocr_yolo_engine.recognizers import template as tm
+
+    names = ["button", "icon", "label"]
+    store, scene = _game_store(tmp_path, names, {"threshold": 0.97})
+    rgb = cv2.cvtColor(scene, cv2.COLOR_BGR2RGB)
+    ctx = InferContext(conf_threshold=0.25, templates=names)
+    expected = _as_tuples(TemplateRecognizer(store=store, max_parallel=1).infer(rgb, ctx))
+    assert expected
+
+    class RecordingBudget(tm._HelperBudget):
+        """直通记录器:只观察真实的记账请求,不改变行为。"""
+
+        def __init__(self, limit: int) -> None:
+            super().__init__(limit)
+            self.costs: list[int] = []
+
+        def try_acquire(self, cost: int) -> bool:
+            self.costs.append(cost)
+            return super().try_acquire(cost)
+
+    per_task = scene.shape[0] * scene.shape[1] * tm._TASK_BYTES_PER_PIXEL
+    for limit in (0, per_task, per_task * 64):
+        budget = RecordingBudget(limit)
+        monkeypatch.setattr(tm, "_helper_budget", budget)
+        got = TemplateRecognizer(store=store, max_parallel=4).infer(rgb, ctx)
+        assert _as_tuples(got) == expected
+        assert budget.costs and set(budget.costs) == {per_task}
+        assert budget.used == 0
