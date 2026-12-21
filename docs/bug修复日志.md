@@ -6,6 +6,26 @@
 
 ---
 
+## 2026-12-21 稳健性与训练工具链批次（v0.3.0 之后，未发布）
+
+> 配套计划:`plan/2026-12-21-稳健性与训练工具链批次.md`。
+
+### 新机器 / CI 上全量依赖装不上:解释器版本没有固定
+
+- **现象**:在 GitHub Actions 上触发冒烟流水线,`uv sync --extra dev --extra ocr --extra yolo` 直接失败:`Distribution paddlepaddle==3.3.1 can't be installed because it doesn't have a source distribution or wheel for the current platform`,提示当前是 CPython 3.14,而 paddlepaddle 3.3.1 只有 cp311 / cp312 / cp313 的包。同一条命令在任何「系统 Python 是 3.14」或「没装 Python、由 uv 下载最新版」的机器上都会失败,包括快速开始里的全量安装;GPU 镜像的基础镜像不带 Python,构建时由 uv 下载,按同样的逻辑也会失败(本机没有 Docker,未实测)。夜间冒烟自 2026-10 下旬起因仓库 60 天无提交被 GitHub 自动停用,所以一直没暴露。
+- **根因**:`requires-python = ">=3.11"` 没有上界,仓库里也没有 `.python-version`,uv 于是挑机器上(或可下载的)最新解释器。锁文件是全平台解析,不检查每个 Python 版本有没有对应的预编译包;而 paddlepaddle / torch 没有源码分发,新 Python 发布后要过一段时间才有包。锁文件里的实际覆盖范围:Linux / macOS 分叉是 cp311~cp313(paddlepaddle 3.3.1),Windows 分叉只有 cp311~cp312(paddlepaddle 2.6.2、torch 2.5.1、torchvision 0.20.1)——三个平台都能装的只有 3.11 和 3.12。
+- **修法**:新增 `.python-version` 固定为 `3.11`(与 CPU 镜像的 `python:3.11-slim` 一致;uv 的 sync / run / venv 都按它选解释器,机器上没有就自动下载);`docker/Dockerfile.gpu` 显式设置 `UV_PYTHON=3.11`。`requires-python` 不加上界:基础安装(HTTP 服务 + 模板匹配)在 3.14 上是好的,不该因为可选依赖缺包而禁掉。快速开始与 README 同步改为「Python 由 uv 自动下载,不用自己装」。
+- **验证**:`tests/unit/test_dependency_declarations.py` 新增 `test_pinned_python_has_wheels_for_every_locked_heavy_dependency`(真实读 `uv.lock` 里 torch / torchvision / paddlepaddle 每个版本的 wheel 文件名,断言固定的版本在所有平台分叉的覆盖范围内)、`test_pinned_python_satisfies_requires_python`、`test_docker_images_use_the_pinned_python`,先红(3 failed)后绿。本机按 3.11 重建环境后全量门禁通过(295 passed, 1 skipped)。GitHub Actions 上复跑:CI 通过;冒烟流水线自动下载 CPython 3.11.18,装上 paddlepaddle 3.3.1 / torch 2.10.0 / ultralytics 8.4.60,**12 passed**。GPU 镜像的改动未实测(无 Docker 环境)。
+
+### GIL 诊断脚本在推理很快的环境里误判
+
+- **现象**:`scripts/probe_gil.py` 在 Linux(paddlepaddle 3.3.1)上报「ocr:单次推理 180 ms;其他线程最长停顿 93 ms,被卡住累计 157 ms → 推理期间会释放 GIL」。被卡住的时间占了推理的 87%,结论却是「会释放」。
+- **根因**:判据是「最长一次停顿超过 100 ms」。本机一次 OCR 要 840~1160 ms,单次停顿能到 400~500 ms;Linux 上同一张图只要 180 ms,单次停顿到不了 100 ms。判据依赖推理的绝对耗时,换个更快的环境就失效。
+- **修法**:改按占比判断——被卡住的累计时长 ÷ 推理耗时,不低于 50% 判定「大部分时间占着 GIL」,不高于 10% 判定「会释放」,其间为「一部分时间占着」;多轮取占比最高的一轮,输出里同时打印占比。
+- **验证**:替代环境实跑,OCR 被卡住 817 / 840 ms(97%)→ 占着;YOLO、模板匹配 0% → 会释放。按新判据,Linux 那组数字(157 / 180 ms,87%)落在「占着」一档;冒烟流水线每次运行都会把这份诊断写进摘要页。
+
+---
+
 ## 2026-12-21 性能优化批次（v0.3.0 之后，未发布）
 
 > 配套计划:`plan/2026-12-21-性能优化批次.md`,取舍见 `docs/设计与决策.md` ADR 0011 / 0012。
@@ -118,10 +138,10 @@
 - **金字塔 / 降采样搜索**:无损剪枝在阈值 0.97 时粗层仍幸存 7%~60%,剪不动;有损版本会漏检。
 - **单尺度下把场景切成横条并行**:重叠区让总计算量变成 1.4~1.9 倍,只在「单尺度 + CPU 空闲」时有收益,且无法保证与整图匹配逐位相同。
 - **OCR 调参**:真实 PaddleOCR 实测,`cpu_threads` 6 / 10 / 12 无稳定差别;关方向分类器只快 2%~8%;`rec_batch_num=16` 快约 10% 但识别出的文字会变;`enable_mkldnn` 在替代环境的 paddle 构建上直接报错。不改默认值。OCR 最有效的提速手段是调用方带 ROI(实测 857 → 120 ms、3612 → 308 ms),已写入使用文档与部署文档。
-- **OCR 推理期间一直占着 GIL(发现,未改,建议单独立项)**:用真实 PaddleOCR 2.10 + paddlepaddle 2.6.2(CPU,替代环境)实测,一次约 1.1 秒的 OCR 推理里,同进程其他线程被卡住累计 1124 ms、单次最长停顿 575 ms——推理几乎全程不释放 GIL。后果:①OCR 在跑时,同进程的其他请求都跟着停,模板匹配请求(1080p 单模板)从中位 94 ms 变成 550 ms、最慢 1240 ms;②开两个独立的 OCR 引擎放在两个线程里并发,两次推理合计 2030 ms,与串行没有差别,所以「线程内引擎池」对 OCR 无效。对照:YOLO(torch)与 OpenCV 模板匹配在推理期间会释放 GIL,其他线程最长停顿只有 2~4 ms。这是 paddle 的 Python 绑定决定的,不是本项目代码的问题;根治办法是把 OCR 放进独立进程,属于架构变更(进程生命周期、模型多份占内存、图像跨进程传输、Windows 下的 spawn 行为都要设计),本批次不做。**当前可用的缓解**:OCR 量大或与其他识别方式混跑时多实例部署,把 OCR 流量路由到专用实例(见部署文档 6.1)。新增 `scripts/probe_gil.py` 可在任意环境复现这组数字;paddlepaddle 3.x(Linux 锁定版本)未验证,建议在基准环境跑一次。
+- **OCR 推理期间一直占着 GIL(发现,未改,建议单独立项)**:用真实 PaddleOCR 2.10 + paddlepaddle 2.6.2(CPU,替代环境)实测,一次约 1.1 秒的 OCR 推理里,同进程其他线程被卡住累计 1124 ms、单次最长停顿 575 ms——推理几乎全程不释放 GIL。后果:①OCR 在跑时,同进程的其他请求都跟着停,模板匹配请求(1080p 单模板)从中位 94 ms 变成 550 ms、最慢 1240 ms;②开两个独立的 OCR 引擎放在两个线程里并发,两次推理合计 2030 ms,与串行没有差别,所以「线程内引擎池」对 OCR 无效。对照:YOLO(torch)与 OpenCV 模板匹配在推理期间会释放 GIL,其他线程最长停顿只有 2~4 ms。这是 paddle 的 Python 绑定决定的,不是本项目代码的问题;根治办法是把 OCR 放进独立进程,属于架构变更(进程生命周期、模型多份占内存、图像跨进程传输、Windows 下的 spawn 行为都要设计),本批次不做。**当前可用的缓解**:OCR 量大或与其他识别方式混跑时多实例部署,把 OCR 流量路由到专用实例(见部署文档 6.1)。新增 `scripts/probe_gil.py` 可在任意环境复现这组数字。**补充(同日,GitHub Actions 的 Linux 锁定依赖环境)**:paddlepaddle 3.3.1 同样如此——单次推理 180 ms,其他线程被卡住累计 157 ms(87%);YOLO 与模板匹配被卡住 0 ms。Linux 上 OCR 本身快得多,所以单次拖累的绝对时长比本机小,但「OCR 在跑时其他请求跟着停」「同进程内 OCR 无法并行」两点不变。进程隔离转入下一批次实施(见上方「稳健性与训练工具链批次」)。
 - **`base64` 换更快的严格解码实现**:可省约 3 ms,但畸形输入的接受范围可能变化,不值得。
-- **解码前按文件头预检分辨率**:能挡住「字节数不大但解码后极大」的图,属于安全加固而非性能优化,需逐格式解析文件头;本批次只记录不改,建议单独立项。
-- **期望值文件不重新生成**:修正输入通道后,`tests/fixtures/*.expected.json` 里 YOLO / OCR 的期望值仍在容差内(冒烟全过)。本机不是基准环境,不在这里重生成;建议在基准环境跑 `scripts/gen_expected.py` 复核一次。
+- **解码前按文件头预检分辨率**:能挡住「字节数不大但解码后极大」的图,属于安全加固而非性能优化,需逐格式解析文件头;本批次只记录不改,建议单独立项。(已转入下一批次实施。)
+- **期望值文件不重新生成**:修正输入通道后,`tests/fixtures/*.expected.json` 里 YOLO / OCR 的期望值仍在容差内(冒烟全过)。本机不是基准环境,不在这里重生成;建议在基准环境跑 `scripts/gen_expected.py` 复核一次。**补充(同日)**:在 GitHub Actions 的 Linux 锁定依赖环境(paddlepaddle 3.3.1 / torch 2.10.0 / ultralytics 8.4.60)跑冒烟,12 个全过——现有期望值在基准环境的容差内,无需重生成。
 
 ---
 
