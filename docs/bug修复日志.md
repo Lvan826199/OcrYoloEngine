@@ -24,6 +24,91 @@
 - **修法**:改按占比判断——被卡住的累计时长 ÷ 推理耗时,不低于 50% 判定「大部分时间占着 GIL」,不高于 10% 判定「会释放」,其间为「一部分时间占着」;多轮取占比最高的一轮,输出里同时打印占比。
 - **验证**:替代环境实跑,OCR 被卡住 817 / 840 ms(97%)→ 占着;YOLO、模板匹配 0% → 会释放。按新判据,Linux 那组数字(157 / 180 ms,87%)落在「占着」一档;冒烟流水线每次运行都会把这份诊断写进摘要页。
 
+### 排队等同一个模型的请求占住工作线程
+
+- **现象**:服务只有 2 个工作线程时,3 个打到同一个模型的请求(1 个在跑、2 个排队)就能让别的模型的请求无线程可用,一直等到前面的跑完。默认 4 个工作线程时,4 个 OCR 请求就能让模板匹配、YOLO 请求全部卡住。
+- **根因**:`InferenceExecutor` 先把任务丢进线程池,任务在工作线程里再去等模型锁——排队的请求各占一个工作线程干等。
+- **修法**:并发名额改在**调用线程**里等(它本来就在阻塞等结果),拿到名额才进线程池;名额与过载槽位都在任务真正结束时归还(含超时后还在跑的任务)。同时把「是否串行」推广为「每个模型键最多同时跑几个」(`max_concurrency`),给工作进程池这类识别器用。
+- **验证**:`test_waiters_for_busy_model_do_not_occupy_pool_workers`(改动前:别的模型的任务等满 2 秒超时;改动后立刻执行)、`test_max_concurrency_limits_parallel_tasks_per_key`、`test_request_waiting_for_model_turn_times_out_and_returns_slot`。
+
+### 服务关停瞬间还在排队的请求返回 500
+
+- **现象**:服务关停时,正在排队的请求拿到的是 500(`INTERNAL`),日志里是 `CancelledError` 或线程池的 `RuntimeError: cannot schedule new futures after shutdown`;测试里偶发「线程里有未处理异常」的警告。
+- **根因**:执行器关停时只是把线程池关了,排队中的请求被取消,异常原样往上抛。
+- **修法**:关停时排队的请求统一返回 503(`OVERLOADED`,`retry_after: 1`,消息「服务正在关停」);关停之后才到的请求在入口处直接拒绝,不再去排队等模型轮次(否则会一直等到超时)。
+- **验证**:`test_requests_pending_at_shutdown_get_clean_503`(先红:`应为 EngineError,实际 CancelledError()`;后绿,连续多轮无警告)。
+
+### OCR 推理占着 GIL:同进程的其他请求被拖慢,OCR 自己也无法并行
+
+- **现象**:有 OCR 持续在跑时,同一个服务进程里的模板匹配请求(1080p 单模板)中位延迟:Linux 124 → 287 ms,Windows 220 → 441 ms,macOS 95 → 872 ms。OCR 并发请求只能排队,吞吐不随并发数增长。
+- **根因**:PaddleOCR 推理期间几乎全程不释放 GIL(Linux + paddlepaddle 3.3.1 实测被卡住 84%~89%,macOS + 2.6.2 实测 97%);这是 paddle 的 Python 绑定决定的。YOLO 与模板匹配是 0%。
+- **修法**:新增与具体识别器无关的进程宿主 `recognizers/isolated.py::ProcessIsolatedRecognizer`,新配置 `OYE_OCR_WORKERS`(默认 0 = 进程内,行为不变;N = N 个独立工作进程)。设计与取舍见 ADR 0013:`spawn` 启动、懒启动、图像经管道原样传送、错误契约不变、工作进程失联与超时的处理、不留孤儿、不碰标准输入输出。
+- **验证**:
+  - 默认套件用真实的 `TemplateRecognizer` 跑在真实子进程里验证全部机制(`tests/unit/test_isolated_recognizer.py` 26 个用例:结果一致、懒启动与复用、并发分进程、空闲时被杀无感重建、推理中途被杀、送达前失联重发、被挂起到点被杀、超时杀进程、关停、父进程被强杀后自行退出、标准输入输出隔离、日志格式等);HTTP 层 `tests/contract/test_isolated_service.py` 5 个用例(响应与进程内逐项相同、错误体一致、没装依赖时不起进程)。
+  - 做过一轮变异检查(逐个去掉一处保护逻辑,看对应用例会不会失败,共 11 处):
+    - 7 处使对应用例失败:标准输入改指空设备、标准输出的文件描述符改指 stderr、请求送达前失联的重发、关停时结束正在推理的工作进程、超时后结束工作进程、ROI 视图转成连续内存再发送、依赖预检(最后这条原先测不到,给 `stats()` 加了 `spawned` 计数后才测到)。
+    - 去掉发送阶段的看门狗时用例直接挂住——证明没有它,被挂起的工作进程会让请求永久阻塞。
+    - 3 处去掉后用例仍然通过:`sys.stdout = sys.stderr`、取用空闲工作进程时的存活检查、父进程关闭子进程一端的管道句柄。逐个分析过,都是与其他保护等效的冗余层(比如文件描述符级的重定向已经盖住了 `sys.stdout`),保留,不为它们单独造用例。
+  - 真实 PaddleOCR 冒烟(Linux、Windows 在 GitHub Actions,macOS 在替代环境,均通过):`test_ocr_process_isolation_matches_in_process_real`(结果与进程内逐条相同,4 路并发恰好用到 2 个工作进程)、`test_mcp_stdio_with_real_ocr_keeps_stdout_protocol_only`(MCP stdio 的标准输出只有协议消息)。
+  - 实测(`scripts/bench_ocr_isolation.py`,真实服务进程;延迟 ms,吞吐 次/秒。Linux 与 Windows 出自同一次流水线运行,macOS 是开发机、测量时不空闲):
+
+    | 环境 | 指标 | 进程内 | 1 个进程 | 2 个进程 | 4 个进程 |
+    |---|---|---|---|---|---|
+    | Linux(AMD EPYC 9V74 的 4 个核,paddlepaddle 3.3.1) | 模板匹配单独跑 中位 | 124 | 129 | 127 | 129 |
+    | | 混合时模板匹配 中位 / P95 | 287 / 319 | 171 / 209 | 231 / 270 | 184 / 224 |
+    | | OCR 单路 中位 | 123 | 133 | 126 | 202 |
+    | | OCR 4 路并发 吞吐 | 7.93 | 7.96 | 9.35 | 10.91 |
+    | | 首个 OCR 请求(秒) | 2.0 | 3.2 | 3.0 | 3.6 |
+    | Windows(AMD EPYC 的 4 个核,paddlepaddle 2.6.2) | 模板匹配单独跑 中位 | 220 | 218 | 219 | 223 |
+    | | 混合时模板匹配 中位 / P95 | 441 / 516 | 280 / 288 | 283 / 302 | 288 / 303 |
+    | | OCR 单路 中位 | 185 | 185 | 185 | 187 |
+    | | OCR 4 路并发 吞吐 | 5.70 | 5.70 | 7.19 | 7.58 |
+    | | 首个 OCR 请求(秒) | 3.8 | 5.7 | 5.7 | 6.0 |
+    | macOS(i7-8700B 6 核 12 线程,paddlepaddle 2.6.2) | 模板匹配单独跑 中位 | 95 | 96 | 96 | 96 |
+    | | 混合时模板匹配 中位 / P95 | 872 / 1218 | 111 / 176 | 122 / 145 | 122 / 141 |
+    | | OCR 单路 中位 | 856 | 858 | 859 | 853 |
+    | | OCR 4 路并发 吞吐 | 1.17 | 1.18 | 2.12 | 3.20 |
+    | | 首个 OCR 请求(秒) | 4.5 | 5.4 | 未测 | 未测 |
+
+    「4 个进程」一列:Linux 与 Windows 是每个进程限 1 个推理线程(`OYE_OCR_WORKER_THREADS=1`),macOS 的 paddle 构建不支持线程数配置,是 4 个进程不配线程数。
+  - 流水线的机器每次分到的 CPU 型号不同,Linux 一共跑过三轮,方向一致、绝对值不同:混合时模板匹配中位(进程内 → 1 个进程)分别是 287 → 171、336 → 221、356 → 215 ms;OCR 4 路并发吞吐(进程内 → 2 个进程 → 4 进程 × 1 线程)分别是 7.93 → 9.35 → 10.91、4.96 → 7.88 → 9.12、6.60 → 7.62 → 8.28。第二轮进程内的 4.96 低于它自己 2 路并发的 6.55,是那一轮的波动,不作为依据。Windows 两轮六种配置的读数很接近(混合时 441 → 280 与 471 → 282;4 路并发吞吐 5.70 → 7.19 与 5.73 → 7.18)。
+  - **局限**:4 核的机器上,2 个工作进程的 OCR 并发吞吐只比进程内高 15%~26%,「4 个进程 × 1 个线程」高 25%~38%(进程内模式下 OCR 本来就用到约 2 个核);核数多、OCR 是单线程的环境收益才大(macOS 上 4 个进程是进程内的 2.7 倍)。混跑时开 2 个进程反而不如 1 个(Linux 三轮都是:231 对 171、302 对 221、306 对 215 ms)——4 个核被两个 OCR 占满了。只开 1 个工作进程时,混跑的 OCR 吞吐会略降(Linux 4.98 → 4.01):之前 OCR 靠占着 GIL 抢走了别的请求的时间,现在是公平分 CPU。隔离后单次 OCR 的耗时不变或略增(三轮:123 → 133、151 → 151、154 → 160 ms)。
+  - 内存(Linux):进程内模式服务进程约 1800 MB;隔离后服务进程约 740~775 MB,每个 OCR 工作进程约 1580~1620 MB。macOS(paddlepaddle 2.6.2):进程内约 690 MB;隔离后服务进程约 150~245 MB,每个工作进程 450~690 MB(几次测量差别大,开发机内存吃紧时系统会压缩内存)。Windows 未测内存。
+  - 首个 OCR 请求(模型已下载好)在进程内模式下也要加载模型;隔离模式多出启动工作进程的时间,三个平台实测多约 1~2 秒(见上表)。
+
+### OCR 放进工作进程后单次推理反而变慢:加载顺序不同
+
+- **现象**:第一次在 Linux 锁定依赖环境跑基准,`OYE_OCR_WORKERS=1` 时 OCR 单路中位延迟从 134 ms 变成 221 ms。
+- **根因**:服务进程为了 Windows 上的 DLL 顺序,一直是先加载 torch 再加载 paddle;这个顺序在 Linux 上顺带让 PaddleOCR 用上了多个核,而工作进程当时只在 Windows 上先加载 torch。逐项实测(每种情形各起一个全新的进程)见 ADR 0013 的表:不先加载 torch 时 PaddleOCR 默认单线程(169~190 ms),先加载则 110~118 ms。另外确认了两件事:PaddleOCR 2.x 的 `cpu_threads` 只在 `enable_mkldnn` 打开时才生效(上一批次「`cpu_threads` 6 / 10 / 12 无差别」的原因);在先加载过 torch 的进程里,这套配置白占 CPU 而不提速。
+- **修法**:工作进程不配线程数时,在所有平台上都与服务进程内保持相同的加载顺序。另加 `OYE_OCR_WORKER_THREADS`(默认 0 = 不配置):配了就按给定线程数加载引擎、不预先加载 torch(Windows 除外),加载后用一张带文字的小图自检,当前 paddle 构建不支持(构造时报错或推理时报错)就告警并回退。
+- **验证**:修后 `OYE_OCR_WORKERS=1` 的 OCR 单路中位与进程内基本一致(流水线四轮,进程内 / 1 个进程:78 / 77、151 / 151、154 / 160、123 / 133 ms)。`tests/unit/test_ocr_engine_options.py` 5 个用例(默认参数不变、生效、构造时报错回退、推理时报错回退、GPU 上忽略);真实 PaddleOCR 冒烟 `test_ocr_worker_threads_real`(每种配置各起一个全新的进程:Linux 上必须生效,识别结果与不配时一致;macOS 的 2.6.2 走回退)、`test_service_logs_survive_real_ocr_load`(真实 `ocr-yolo serve` 进程,结论能在服务日志里查到)。线程数的实际效果:Linux 上配 2 个线程与不配耗时相同(128 / 133 ms),配 1 个线程单次变慢到 202 ms 但 4 个进程的并发吞吐最高(10.91);Windows 上配置生效但耗时不变(185~187 ms);macOS 回退。
+
+### 处理过一次 OCR 请求后,服务的 INFO 日志全部消失(paddlepaddle 2.6)
+
+- **现象**:Windows 上跑真实模型冒烟时,OCR 工作进程里「线程数配置已生效」这条 INFO 日志怎么都看不到。顺着查下去,在真实服务进程里复现出更严重的问题:依次请求 `/ready`、`/v1/ocr`、`/ready`,访问日志只有第一条——第一次 OCR 请求之后,每个请求一条的访问日志再也不出现。
+- **根因**:paddlepaddle 2.6.2(Windows 的锁定版本)的 `paddle.distributed.utils.log_utils.get_logger(log_level, name="root")` 默认取的就是根日志器,`paddle.distributed` 下好几个模块在导入时调用它,最后一次把根日志器的级别设成 WARNING。本项目的日志器都没有单独设级别,跟着根日志器走,INFO 记录从此全被丢弃。paddlepaddle 3.3.1(Linux 的锁定版本)没有这个行为,所以 Linux 上一直没暴露。
+- **修法**:`setup_logging` 把级别单独钉在 `ocr_yolo_engine` 命名空间上,不再跟着根日志器走。OCR 工作进程启动时也调用同一个 `setup_logging`,日志格式与服务进程一致。
+- **验证**:`test_service_info_logs_survive_third_party_changing_root_level`(在全新的进程里逐行照做 paddle 的操作,先红后绿);真实 paddle 上 `test_service_logs_survive_real_ocr_load[0]`(替代环境 paddlepaddle 2.6.2 先红:访问日志只有 `/ready` 一条;修后三条都在。Windows 与 Linux 流水线通过)。
+
+### Windows 上输出被重定向时,一打印中文就崩溃
+
+- **现象**:第一次在 Windows 上跑默认测试,`training/make_demo_dataset.py` 的 3 个用例失败:`UnicodeEncodeError: 'charmap' codec can't encode characters`。同样的问题存在于 `ocr-yolo --help`、`ocr-yolo serve`(启动提示是中文,服务直接起不来)、`ocr-yolo infer`(结果 JSON 里有中文)和各个诊断脚本。
+- **根因**:Windows 上标准输出被重定向(写文件、被别的程序接管、作为服务运行)时,Python 用系统 ANSI 代码页编码:英文系统是 cp1252,写不出中文;中文系统是 GBK,遇到 GBK 以外的字符同样会抛异常。
+- **修法**:新增 `console.make_stdout_safe()`,写不出的字符改为 `\uXXXX` 转义输出(不改变原有的输出编码,免得中文 Windows 上按系统代码页读输出的调用方乱码);`ocr-yolo infer` 的 JSON 在编码容不下时整体退回 ASCII 转义写法,仍是合法 JSON、内容不丢。`cli.main`、`scripts/` 与 `training/` 的入口都接入(`training/` 用目录内自带的 `_common.py`,不引用服务代码)。
+- **验证**:`tests/unit/test_console_encoding.py` 5 个用例,用 `PYTHONIOENCODING=ascii` 的真实子进程在任何平台上复现(先红:5 个全是 `UnicodeEncodeError`;后绿)。Windows 流水线默认测试通过(344 passed, 4 skipped)。
+
+### 核实后不成立
+
+- **MCP stdio 模式下 PaddleOCR 的日志污染协议通道**(计划第 5 项):用真实的 `ocr-yolo mcp` 进程 + 真实 PaddleOCR 实测,`OYE_OCR_WORKERS` 为 0 和 1 时标准输出上都没有协议以外的内容(MCP SDK 接管了标准输出,PaddleOCR 的日志落在 stderr)。不需要改代码;新增的两个真实模型冒烟用例与一个默认用例(`test_mcp_stdio_process.py`)把这一点守住,Linux 与 Windows 流水线都通过。
+
+### 明确不改
+
+- **`OYE_OCR_WORKERS` 默认开启**:只用 OCR、请求不并发的部署没有收益,却要多付一个进程的内存(Linux 上约 1.6 GB)和首个请求的启动时间。保持默认关闭,由部署者按负载决定;判断依据与实测数字见部署文档 6.2。
+- **给 YOLO / 模板匹配也做进程隔离**:两者推理期间会释放 GIL(实测其他线程被卡住 0 ms),没有收益。
+- **在服务进程内提供 OCR 线程数配置**:服务进程先加载了 torch(Windows 上的 DLL 顺序要求),实测这种情况下线程数配置白占 CPU 不提速;只在工作进程里提供。
+- **工作进程推理中途退出时自动重试**:推理可能已经产生副作用,也可能正是这张图让它崩的;本次请求返回 `INTERNAL`,下一个请求用新进程。只有「请求还没送达就失联」才换一个重发。
+- **改掉服务进程「先加载 torch」的顺序**:它在 Linux 上让 PaddleOCR 多用了核,属于意外得来的好处,但改顺序有 Windows 上 DLL 加载失败的已知风险(2026-07-24 批次),不动。
+
 ---
 
 ## 2026-12-21 性能优化批次（v0.3.0 之后，未发布）
