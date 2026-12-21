@@ -109,6 +109,8 @@ class OcrRecognizer(Recognizer):
         return self._engine
 
     def _build_engine(self, paddle_ocr: Any) -> Any:
+        # show_log=False:PaddleOCR 默认把调试信息打到标准输出(加载时一行参数、每次识别三行
+        # 各阶段耗时),服务的日志里因此每个文字识别请求多出三行不是 JSON 的内容。
         use_gpu = self._resolve_use_gpu()
         if self._cpu_threads > 0 and not use_gpu:
             # PaddleOCR 2.x 只在 enable_mkldnn 打开时才把 cpu_threads 交给 Paddle,两个要一起给。
@@ -119,6 +121,7 @@ class OcrRecognizer(Recognizer):
                     use_angle_cls=True,
                     lang="ch",
                     use_gpu=False,
+                    show_log=False,
                     enable_mkldnn=True,
                     cpu_threads=self._cpu_threads,
                 )
@@ -134,7 +137,7 @@ class OcrRecognizer(Recognizer):
                 self.cpu_threads_applied = self._cpu_threads
                 logger.info("OCR 推理线程数已配置为 %d", self._cpu_threads)
                 return engine
-        return paddle_ocr(use_angle_cls=True, lang="ch", use_gpu=use_gpu)
+        return paddle_ocr(use_angle_cls=True, lang="ch", use_gpu=use_gpu, show_log=False)
 
     def warm_up(self) -> None:
         """提前加载 OCR 引擎(默认是首次推理时才加载)。"""

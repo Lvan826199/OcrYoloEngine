@@ -1,4 +1,4 @@
-"""OcrRecognizer 如何构造 PaddleOCR 引擎:默认参数不变;配置推理线程数时的生效与回退。
+"""OcrRecognizer 如何构造 PaddleOCR 引擎:默认参数;配置推理线程数时的生效与回退;关掉它的调试输出。
 
 替身说明:默认测试环境不装 paddleocr,这里用一个最小替身顶替**第三方的 PaddleOCR 类**,只为
 观察「识别器用什么参数构造它、失败时怎么回退」;被测的识别器代码是真实的,自检用的图是真实
@@ -52,12 +52,12 @@ def paddleocr_stand_in(monkeypatch: pytest.MonkeyPatch) -> type[_PaddleOcrStandI
     return _PaddleOcrStandIn
 
 
-_DEFAULT_OPTIONS = {"use_angle_cls": True, "lang": "ch", "use_gpu": False}
+_DEFAULT_OPTIONS = {"use_angle_cls": True, "lang": "ch", "use_gpu": False, "show_log": False}
 _TUNED_OPTIONS = {**_DEFAULT_OPTIONS, "enable_mkldnn": True, "cpu_threads": 2}
 
 
-def test_default_engine_options_unchanged(paddleocr_stand_in):
-    """不配线程数:构造参数与以往完全相同,也不做额外的自检推理。"""
+def test_default_engine_options(paddleocr_stand_in):
+    """不配线程数:中文模型 + 方向分类,不带线程数那组参数,也不做额外的自检推理。"""
     recognizer = OcrRecognizer(settings=Settings(device="cpu"))
 
     recognizer.warm_up()
@@ -108,3 +108,20 @@ def test_cpu_threads_ignored_on_gpu(paddleocr_stand_in):
     assert paddleocr_stand_in.built == [{**_DEFAULT_OPTIONS, "use_gpu": True}]
     assert paddleocr_stand_in.seen == []
     assert recognizer.cpu_threads_applied == 0
+
+
+@pytest.mark.parametrize("cpu_threads, fail_at", [(0, None), (2, None), (2, "build"), (2, "infer")])
+def test_paddleocr_debug_output_is_always_off(paddleocr_stand_in, cpu_threads, fail_at):
+    """PaddleOCR 默认把调试信息打到标准输出(加载时一行参数、每次识别三行耗时):服务每处理一个
+    文字识别请求,日志里就多三行不是 JSON 的内容。不管走哪条构造路径(默认、带线程数、回退),
+    都把它关掉。真实 PaddleOCR 上的兜底见 tests/smoke/ 的
+    test_service_logs_survive_real_ocr_load。"""
+    paddleocr_stand_in.fail_at = fail_at
+    recognizer = OcrRecognizer(settings=Settings(device="cpu"), cpu_threads=cpu_threads)
+
+    recognizer.warm_up()
+
+    assert paddleocr_stand_in.built, "应当构造过引擎"
+    assert [options.get("show_log") for options in paddleocr_stand_in.built] == [False] * len(
+        paddleocr_stand_in.built
+    )
