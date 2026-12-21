@@ -68,5 +68,8 @@ class Recognizer(ABC):
         """image 为 RGB;坐标基于输入图,偏移与归一化由上层 finalize_detections 完成。"""
         raise NotImplementedError
 
+    def warm_up(self) -> None:  # noqa: B027 - 有意提供空的默认实现,不强制子类覆盖
+        """把第一次推理之前要做的准备(加载引擎、拉起工作进程)提前做掉;默认无事可做,可重复调用。"""
+
     def close(self) -> None:  # noqa: B027 - 有意提供空的默认实现,不强制子类覆盖
         """释放识别器占用的外部资源(如工作进程);默认无事可做,可重复调用。"""

@@ -158,22 +158,41 @@ def _cap_decoder(command: str) -> None:
         )
 
 
+def _say(line: str) -> None:
+    """启动过程中的提示。立即送出:输出接到文件、容器日志时是整块缓冲的,预加载又可能要
+    几十秒——不这样做的话,「正在预加载」这句要等加载完、服务写出别的内容时才一起出现。"""
+    print(line, flush=True)
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     _cap_decoder("serve")  # 必须先于下面这些会加载 OpenCV 的导入
 
     import uvicorn  # 懒加载
 
+    from ocr_yolo_engine.preload import PreloadError, preload
     from ocr_yolo_engine.service.app import create_app
 
     app = create_app()  # 先装配:配置写错在这里就停下,不先打印「打开浏览器」的提示
+    ctx = app.state.ctx
+    try:
+        # 在打开端口之前做:加载期间端口不通,探活的一方自然等着;加载不了就不启动。
+        preload(ctx, _say)
+    except PreloadError as exc:
+        ctx.close()
+        print(f"预加载失败,无法启动:{exc}", file=sys.stderr)
+        return 2
+    except BaseException:
+        ctx.close()  # 被 Ctrl+C 打断等:不留下已经拉起的工作进程
+        raise
     port = _find_free_port(args.host, args.port)
     if port is None:
+        ctx.close()
         print(f"端口 {args.port} 起的 10 个端口都被占用，请用 --port 指定其他端口", file=sys.stderr)
         return 1
     if port != args.port:
-        print(f"端口 {args.port} 已被占用，自动切换到 {port}")
+        _say(f"端口 {args.port} 已被占用，自动切换到 {port}")
     browse_host = "localhost" if args.host == "0.0.0.0" else args.host
-    print(f"浏览器打开 http://{browse_host}:{port}/docs 查看接口文档")
+    _say(f"浏览器打开 http://{browse_host}:{port}/docs 查看接口文档")
     uvicorn.run(app, host=args.host, port=port)
     return 0
 

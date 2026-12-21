@@ -262,6 +262,49 @@ class ProcessIsolatedRecognizer(Recognizer):
         self._checkin(worker)
         return self._decode(reply)
 
+    def warm_up(self) -> None:
+        """不等请求来,先把工作进程全部拉起来;已经在的不重复起。有起不来的,抛出它的错误。
+
+        第一个在调用线程里单独拉起(它起不来,其余的不必再试),其余的同时拉起。全部到手之后
+        才一起归还:边拿边还的话,后一个拿到的会是前一个刚还回去的那个,而不是新起一个。
+        """
+        held: list[_Worker] = []
+        errors: list[BaseException] = []
+        guard = threading.Lock()
+        waiting = True
+
+        def take() -> None:
+            try:
+                worker = self._checkout()
+            except BaseException as exc:  # noqa: BLE001 - 带回调用线程再抛
+                errors.append(exc)
+                return
+            with guard:
+                if waiting:
+                    held.append(worker)
+                    return
+            self._checkin(worker)  # 调用线程已经不等了(被打断):自己还回去
+
+        try:
+            take()
+            if not errors:
+                helpers = [
+                    threading.Thread(target=take, name=f"oye-{self._name}-warm-up", daemon=True)
+                    for _ in range(self._workers - 1)
+                ]
+                for helper in helpers:
+                    helper.start()
+                for helper in helpers:
+                    helper.join()
+        finally:
+            with guard:
+                waiting = False
+                mine = list(held)
+            for worker in mine:
+                self._checkin(worker)
+        if errors:
+            raise errors[0]
+
     def close(self) -> None:
         """结束全部工作进程;之后的推理请求一律拒绝。可重复调用。"""
         with self._cond:

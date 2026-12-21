@@ -291,6 +291,51 @@ def test_a_failed_first_start_does_not_hold_up_the_next_one(tmp_path, template_p
         host.close()
 
 
+def test_warm_up_starts_every_worker_ahead_of_the_first_request(template_path, scene):
+    """warm_up:不等请求来,先把工作进程全部拉起来;之后的请求直接用,不再起进程。"""
+    host = _make(template_path, workers=3)
+    try:
+        host.warm_up()
+        ready = host.stats()
+        host.warm_up()  # 再调一次:都已经在了,不会多起
+
+        assert ready["alive"] == 3 and ready["idle"] == 3 and ready["spawned"] == 3
+        assert len(set(ready["pids"])) == 3
+        assert host.stats() == ready
+
+        outcomes = _infer_together(host, scene, 3)
+        assert all(isinstance(found, list) for found in outcomes), outcomes
+        assert host.stats()["spawned"] == 3
+    finally:
+        host.close()
+
+
+def test_warm_up_starts_the_first_worker_alone_then_the_rest_together(tmp_path, template_path):
+    host = _make_downloading(template_path, tmp_path, workers=3, hold_s=2.0)
+    try:
+        host.warm_up()
+
+        first, second, third = _load_times(tmp_path)
+        assert first[1] <= second[0]  # 第一个加载完(文件下载好了),后面的才开始
+        assert third[0] < second[1]  # 后两个同时在加载
+        assert host.stats()["idle"] == 3
+    finally:
+        host.close()
+
+
+def test_warm_up_passes_on_why_a_worker_cannot_start():
+    host = ProcessIsolatedRecognizer(f"{_FACTORIES}:missing_dependency", name="demo", workers=2)
+    try:
+        with pytest.raises(EngineError) as info:
+            host.warm_up()
+
+        assert info.value.code is ErrorCode.DEPENDENCY_NOT_INSTALLED
+        assert info.value.details["install"] == "uv sync --extra demo"
+        assert host.stats()["alive"] == 0
+    finally:
+        host.close()
+
+
 def test_single_worker_serves_concurrent_requests_one_by_one(host, scene):
     """workers=1:同时到来的请求排队共用一个工作进程,不会多起进程。"""
     results: list[list] = []

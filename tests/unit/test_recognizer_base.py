@@ -41,3 +41,13 @@ def test_concrete_recognizer_runs():
 
     out = Echo().infer(np.zeros((2, 2, 3), dtype=np.uint8), InferContext(conf_threshold=0.25))
     assert out[0].text == "x"
+
+
+def test_warm_up_does_nothing_unless_a_recognizer_needs_it():
+    """没有东西要提前准备的识别器(如模板匹配)不用自己写 warm_up。"""
+
+    class Echo(Recognizer):
+        def infer(self, image, ctx):
+            return []
+
+    assert Echo().warm_up() is None

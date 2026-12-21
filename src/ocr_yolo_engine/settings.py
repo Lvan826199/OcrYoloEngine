@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     # 单次推理的表现与在服务进程内相同;N = 让 Paddle 用 N 个线程。当前 paddle 构建不支持时
     # 自动回退到不配置。
     ocr_worker_threads: int = Field(default=0, ge=0)
+    # 启动时预加载(只对 `ocr-yolo serve` 生效):打开端口之前,先把文字识别引擎、点了名的模型
+    # 加载好,第一个请求不用再等;加载不了就不启动。默认都不预加载(第一次用到时才加载)。
+    # preload_models 里写模型配置文件里登记的名字,个数不能超过 model_cache_size。见 ADR 0018。
+    preload_ocr: bool = False
+    preload_models: list[str] = Field(default_factory=list)
 
     max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     max_image_pixels: int = Field(default=4096 * 4096, gt=0)

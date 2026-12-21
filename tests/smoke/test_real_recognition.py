@@ -763,6 +763,97 @@ def test_ocr_models_that_cannot_be_loaded_real(tmp_path, ocr_workers):
         service.stop()
 
 
+@pytest.mark.parametrize("ocr_workers", ["0", "2"])
+def test_serve_preloads_real_models_before_listening(tmp_path, ocr_workers):
+    """配了预加载(OYE_PRELOAD_OCR / OYE_PRELOAD_MODELS):服务在打开端口之前,把真实的文字识别
+    引擎和点了名的 YOLO 模型加载好;端口一通,头一个请求不用再等加载。
+
+    文字识别在服务进程内(0)的那一组,服务进程的家目录指到一个空目录——等于一台从没跑过文字
+    识别的机器:不预加载时头一个文字识别请求要先下载模型,本机实测 38~48 秒,超过默认的 30 秒
+    超时,得到的是 504。预加载把下载挪到了启动阶段,所以这里不调超时,头一个请求就要成功。
+    """
+    pytest.importorskip("paddleocr")
+    pytest.importorskip("ultralytics")
+    import base64
+    import json
+    from pathlib import Path
+
+    from tests.fixtures.http_service import FIXTURES, ServiceProcess
+
+    # 两个模型:yolov8n 点名预加载;spare 只登记、不预加载(它的权重文件并不存在)
+    weights = Path("yolov8n.pt").resolve()  # 与别的冒烟用例用同一份;不在的话加载时自动下载
+    (tmp_path / "preload_models.yaml").write_text(
+        f"models:\n  yolov8n:\n    path: {json.dumps(str(weights))}\n    version: v8n\n"
+        "  spare:\n    path: never-loaded.pt\n    version: v1\n",
+        encoding="utf-8",
+    )
+    env = {
+        "PYTHONIOENCODING": "utf-8",  # 下面要按原文找启动提示;Windows 上重定向的输出默认不是 UTF-8
+        "OYE_MODELS_CONFIG_PATH": str(tmp_path / "preload_models.yaml"),
+        "OYE_PRELOAD_OCR": "true",
+        "OYE_PRELOAD_MODELS": '["yolov8n"]',
+        "OYE_OCR_WORKERS": ocr_workers,
+    }
+    home = tmp_path / "home"
+    if ocr_workers == "0":
+        home.mkdir()
+        env |= {"HOME": str(home), "USERPROFILE": str(home)}  # Windows 上「家目录」看的是后者
+    service = ServiceProcess(tmp_path, env)
+    image = base64.b64encode((FIXTURES / "game_race.jpg").read_bytes()).decode()
+    try:
+        try:
+            service.wait_ready(timeout_s=900)  # 预加载期间端口不通;全新的家目录还要先下载模型
+        except AssertionError:
+            log = service.log_text()
+            if "预加载失败" in log and "ownload" in log:
+                pytest.skip(f"无法获取模型:{log[-400:]}")
+            raise
+
+        # ---- 一个识别请求都还没发:该加载的已经加载好了 ----
+        said = service.log_text()
+        steps = [
+            "预加载文字识别(OCR)……",
+            "文字识别(OCR)已就绪",
+            "预加载模型 yolov8n……",
+            "模型 yolov8n 已就绪",
+            "浏览器打开",
+        ]
+        positions = [said.find(step) for step in steps]
+        assert -1 not in positions and positions == sorted(positions), said[-2000:]
+        _, unloaded = service.request("POST", "/v1/models/spare/unload")  # 顺带看内存里有哪些模型
+        assert unloaded["loaded"] == ["yolov8n"]
+        if ocr_workers == "0":
+            assert list((home / ".paddleocr").rglob("*.pdmodel")), "模型应当已经下载到空的家目录里"
+        else:
+            _, metrics_text = _get_text(service, "/metrics")
+            started = 'oye_worker_events_total{recognizer="ocr",event="started"} 2'
+            assert started in metrics_text, metrics_text
+            assert "(2 个工作进程)" in said
+
+        # ---- 头一个请求:用的是默认的 30 秒超时 ----
+        status, body = service.request("POST", "/v1/ocr", {"base64": image})
+        assert status == 200, body
+        assert len(body["method_results"]["ocr"]["detections"]) >= 3
+        status, body = service.request(
+            "POST", "/v1/detect", {"image": {"base64": image}, "model": "yolov8n"}
+        )
+        assert status == 200, body
+        assert body["method_results"]["yolo"]["model_version"] == "v8n"
+        if ocr_workers == "2":  # 请求用的是预先拉起的工作进程,没有再起
+            _, metrics_text = _get_text(service, "/metrics")
+            assert started in metrics_text, metrics_text
+    finally:
+        service.stop()
+
+
+def _get_text(service, path: str) -> tuple[int, str]:
+    """取一个不是 JSON 的接口(如 /metrics)的原文。"""
+    import urllib.request
+
+    with urllib.request.urlopen(service.base + path, timeout=30) as response:
+        return response.status, response.read().decode("utf-8")
+
+
 # 在全新的进程里跑 OCR 工作进程的识别器工厂(与真实的工作进程一样,不带别的进程已加载的库),
 # 把结论以一行 JSON 打到标准输出(json.dumps 默认转义非 ASCII,不受输出编码影响)。
 _OCR_FACTORY_PROBE = """
