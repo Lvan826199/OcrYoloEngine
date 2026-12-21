@@ -338,6 +338,13 @@
 - **修法**:缓存记一个「清空过几次」的计数(`generation()`)。请求在查缓存时记下它,写入时带上;两者对不上,说明这期间清空过,这次写入不算数。五处清空缓存的接口都是「先换资产、再清空」,所以清空之后才开始的请求用的一定是新资产。缓存关闭时不读这个计数,核心管线仍是零开销。
 - **验证**:`test_a_result_computed_before_the_cache_was_cleared_is_not_kept`(真实装配的服务 + 真实的模板识别器:第一次识别刚算完、还没写缓存时重读配置,断言随后同样的请求是 `MISS`、再下一次才 `HIT`;修复前第二次就是 `HIT`)。`tests/unit/test_cache.py` 新增 3 条(带计数的写入、不带计数的写入照旧、关闭态)。
 
+### 训练脚本的用例在 Windows 上失败 66 条(只涉及测试,被测代码没有改动)
+
+- **现象**:本机(macOS)与 Linux 流水线全绿,推到 CI 后 Windows 上失败 66 条,全在训练脚本的用例里:断言「输出里有某句中文」,实际输出是 `\u5df2\u767b\u8bb0…` 这样的转义;另有一条报 `'NoneType' object has no attribute 'count'`。
+- **根因**:这些用例把训练脚本当命令运行,按 UTF-8 读它的输出。输出接到管道上时 Python 按系统编码写,Windows 流水线的机器是英文系统(cp1252):脚本按设计把写不出来的中文改成 `\uXXXX` 转义(不崩溃),用例里的中文就对不上了;省略号这类 cp1252 里有的字符被写成单个字节,按 UTF-8 读不了,读输出的线程出错,拿到的输出是 `None`。脚本的行为没有问题。
+- **修法**:`tests/fixtures/training_tools.py::run_tool` 给子进程设 `PYTHONIOENCODING=utf-8`(服务命令行的既有用例就是这样做的)。这样改之后,「输出编码写不出中文时脚本不崩」这条路就没有用例走到了——原先是 Windows 流水线顺带走到的——所以补了 10 条:`training/` 下每个能直接运行的脚本在 `PYTHONIOENCODING=ascii` 下 `--help` 正常退出、中文以转义的形式写出来(8 条);体检真实跑一遍同样不崩;再加一条核对「能直接运行的脚本」清单,新加脚本时会提醒。
+- **验证**:这种环境在本机可以复现——`PYTHONIOENCODING=cp1252` 跑默认测试全集,修改前 `66 failed`(条数、用例都与 Windows 流水线上相同),修改后全部通过。变异检查:让 `make_stdout_safe` 什么都不做,新增的 10 条里 9 条失败。
+
 ### 核实后不成立
 
 - **MCP stdio 模式下 PaddleOCR 的日志污染协议通道**(计划第 5 项):用真实的 `ocr-yolo mcp` 进程 + 真实 PaddleOCR 实测,`OYE_OCR_WORKERS` 为 0 和 1 时标准输出上都没有协议以外的内容(MCP SDK 接管了标准输出,PaddleOCR 的日志落在 stderr)。不需要改代码;新增的两个真实模型冒烟用例与一个默认用例(`test_mcp_stdio_process.py`)把这一点守住,Linux 与 Windows 流水线都通过。

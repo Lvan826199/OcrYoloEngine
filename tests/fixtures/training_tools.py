@@ -8,6 +8,7 @@ training/ 不是包:里面的脚本靠「脚本所在目录在导入路径里」
 from __future__ import annotations
 
 import importlib
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -29,12 +30,18 @@ def load_tool(name: str) -> ModuleType:
 def run_tool(
     script: str, *args: str | Path, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """运行 training/<script>,返回结果(不因退出码非 0 而抛异常)。"""
+    """运行 training/<script>,返回结果(不因退出码非 0 而抛异常)。
+
+    输出按 UTF-8 读,所以也要让脚本按 UTF-8 写:输出接到管道上时 Python 用的是系统编码,
+    英文 Windows 上是 cp1252——中文会被写成 \\uXXXX 转义(脚本不会崩,但这里就对不上了),
+    省略号之类 cp1252 里有的字符则写成 UTF-8 读不了的字节。
+    """
     return subprocess.run(
         [sys.executable, str(TRAINING / script), *(str(arg) for arg in args)],
         capture_output=True,
         text=True,
         encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         cwd=str(cwd) if cwd else None,
         check=False,
     )

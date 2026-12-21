@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +19,7 @@ import yaml
 from tests.fixtures.training_tools import (
     BOX,
     COIN,
+    TRAINING,
     load_tool,
     make_dataset,
     run_tool,
@@ -983,3 +987,61 @@ def test_counting_training_images_follows_the_data_yaml(tmp_path):
     Path(data).write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
 
     assert tool.count_training_images(data) == 7
+
+
+# ---------------------------------------------------------------------------
+# 输出编码写不出中文的环境(英文 Windows 上输出被重定向)
+# ---------------------------------------------------------------------------
+
+# training/ 下能直接运行的脚本(下划线开头的是给它们共用的模块)
+_SCRIPTS = sorted(path.name for path in TRAINING.glob("*.py") if not path.name.startswith("_"))
+
+
+def _run_with_ascii_output(script: str, *args: str | Path) -> subprocess.CompletedProcess[bytes]:
+    """像英文 Windows 上把输出重定向到文件那样运行脚本:标准输出的编码容不下中文。
+
+    PYTHONIOENCODING=ascii 在任何平台上都能复现这种环境(与 tests/unit/test_console_encoding.py
+    对服务命令行的做法相同)。其余用例走的 run_tool 把输出编码固定成了 UTF-8,碰不到这条路。
+    """
+    return subprocess.run(
+        [sys.executable, str(TRAINING / script), *(str(arg) for arg in args)],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "ascii"},
+        check=False,
+        timeout=120,
+    )
+
+
+def test_every_runnable_script_is_covered():
+    assert _SCRIPTS == [
+        "auto_label.py",
+        "check_dataset.py",
+        "evaluate.py",
+        "make_demo_dataset.py",
+        "register_model.py",
+        "self_train.py",
+        "split_dataset.py",
+        "train.py",
+    ]
+
+
+@pytest.mark.parametrize("script", _SCRIPTS)
+def test_help_survives_an_output_encoding_without_chinese(script):
+    """每个脚本的说明文字都是中文:写不出来时改成 \\uXXXX 转义,而不是抛 UnicodeEncodeError。"""
+    done = _run_with_ascii_output(script, "--help")
+
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert b"usage:" in done.stdout
+    assert b"\\u" in done.stdout  # 中文说明以转义的形式写出来了
+    assert b"UnicodeEncodeError" not in done.stderr
+
+
+def test_a_real_run_survives_an_output_encoding_without_chinese(tmp_path):
+    """不只是说明文字:真的干活时打印的中文(这里是体检报告)同样不能让脚本崩掉。"""
+    data = _dataset(tmp_path / "ds")
+
+    done = _run_with_ascii_output("check_dataset.py", "--data", data)
+
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert "结论".encode("unicode_escape") in done.stdout
+    assert b"UnicodeEncodeError" not in done.stderr
