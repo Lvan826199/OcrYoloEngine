@@ -37,3 +37,20 @@ jobs:
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           uv run pytest -m smoke -q
+
+      # 仅记录、不影响结果:在锁定依赖的 Linux 环境里看各识别方式推理时是否一直占着 GIL
+      # (决定 OCR 是否需要独立进程),结果写进本次运行的摘要页。
+      - name: GIL 占用诊断(仅记录)
+        if: always()
+        continue-on-error: true
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          {
+            echo '### GIL 占用诊断(scripts/probe_gil.py)'
+            echo '```'
+            uv run python scripts/probe_gil.py --methods ocr,yolo,template 2>/dev/null \
+              | grep -E '^(ocr|yolo|template):' || echo '(诊断脚本没有输出)'
+            uv run python -c "from importlib.metadata import version as v; print(' | '.join(f'{p} {v(p)}' for p in ('paddlepaddle', 'paddleocr', 'torch', 'ultralytics', 'opencv-python-headless')))" || true
+            echo "CPU 核数: $(nproc)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
