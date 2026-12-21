@@ -6,8 +6,9 @@ ENV UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1
 WORKDIR /app
 
+# git:依赖里有一个包(开放词汇检测用的 clip)是从 git 仓库装的,没有 git 装不上
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
+    libgl1 libglib2.0-0 git && rm -rf /var/lib/apt/lists/*
 
 # 从官方镜像取 uv 可执行文件
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
