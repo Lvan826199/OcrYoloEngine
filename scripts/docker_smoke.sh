@@ -42,14 +42,22 @@ import urllib.request
 BASE = "http://127.0.0.1:8000"
 
 
-def call(path, payload=None, timeout=900):
+def call(path, payload=None, patience=900):
+    """发一个请求。第一次用到某个模型时服务要先下载它,网络慢的话这个请求会超时(504);
+    下载在后台继续,所以遇到 504 就等一会儿再试,最多等 patience 秒。"""
     data = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request(BASE + path, data=data, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as exc:
-        sys.exit(f"{path} 返回 {exc.code}:{exc.read().decode(errors='replace')[:500]}")
+    deadline = time.time() + patience
+    while True:
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode(errors="replace")[:500]
+            if exc.code != 504 or time.time() > deadline:
+                sys.exit(f"{path} 返回 {exc.code}:{body}")
+            print(f"  {path} 超时(模型还在下载?),10 秒后再试", flush=True)
+            time.sleep(10)
 
 
 def image(name):

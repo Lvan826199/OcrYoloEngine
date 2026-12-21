@@ -37,9 +37,17 @@ jobs:
       - name: 构建 CPU 镜像
         run: docker build -f docker/Dockerfile.cpu -t ocr-yolo:cpu .
 
-      - name: 镜像大小(仅记录)
+      - name: 镜像大小与里面最占地方的东西(仅记录)
         run: |
-          echo "CPU 镜像:$(docker image ls ocr-yolo:cpu --format '{{.Size}}')" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### CPU 镜像:$(docker image ls ocr-yolo:cpu --format '{{.Size}}')"
+            echo '```'
+            docker run --rm --entrypoint sh ocr-yolo:cpu -c '
+              du -sh /app/.venv /root/.cache /root/.local 2>/dev/null
+              echo "--- 虚拟环境里最大的 12 个包"
+              du -sm /app/.venv/lib/python*/site-packages/* 2>/dev/null | sort -rn | head -12'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 在容器里跑真实识别
         run: bash scripts/docker_smoke.sh ocr-yolo:cpu
@@ -59,9 +67,17 @@ jobs:
       - name: 构建 GPU 镜像
         run: docker build -f docker/Dockerfile.gpu -t ocr-yolo:gpu .
 
-      - name: 镜像大小(仅记录)
+      - name: 镜像大小与里面最占地方的东西(仅记录)
         run: |
-          echo "GPU 镜像:$(docker image ls ocr-yolo:gpu --format '{{.Size}}')" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### GPU 镜像:$(docker image ls ocr-yolo:gpu --format '{{.Size}}')"
+            echo '```'
+            docker run --rm --entrypoint sh ocr-yolo:gpu -c '
+              du -sh /app/.venv /root/.cache /root/.local 2>/dev/null
+              echo "--- 虚拟环境里最大的 12 个包"
+              du -sm /app/.venv/lib/python*/site-packages/* 2>/dev/null | sort -rn | head -12'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 在容器里跑真实识别(按 CPU)
         run: bash scripts/docker_smoke.sh ocr-yolo:gpu cpu

@@ -1,9 +1,10 @@
 # CPU 镜像:用 uv 按 uv.lock 安装,与开发/CI 同一工具链、版本可复现。
 FROM python:3.11-slim
 
-# uv:容器内用 copy 链接模式、预编译字节码
+# uv:容器内用 copy 链接模式、预编译字节码;不留缓存(留下的话每个包在镜像里存两份)
 ENV UV_LINK_MODE=copy \
-    UV_COMPILE_BYTECODE=1
+    UV_COMPILE_BYTECODE=1 \
+    UV_NO_CACHE=1
 WORKDIR /app
 
 # git:依赖里有一个包(开放词汇检测用的 clip)是从 git 仓库装的,没有 git 装不上

@@ -6,9 +6,11 @@ FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
 # UV_PYTHON:基础镜像不带 Python,由 uv 下载;必须显式指定版本(与仓库 .python-version、
 # CPU 镜像一致)。不指定时 uv 会下载当时最新的 Python,而 paddlepaddle/torch 的预编译包
 # 总是晚于新 Python 发布,镜像会构建失败。
+# UV_NO_CACHE:不留缓存(留下的话每个包在镜像里存两份)
 ENV DEBIAN_FRONTEND=noninteractive \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
+    UV_NO_CACHE=1 \
     UV_PYTHON=3.11
 WORKDIR /app
 
