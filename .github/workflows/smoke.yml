@@ -66,7 +66,7 @@ jobs:
             echo '### OCR 进程隔离基准(scripts/bench_ocr_isolation.py)'
             echo '```'
             uv run python scripts/bench_ocr_isolation.py \
-              --configs 0,1,2,1x2,2x2,4x1 --seconds 6 2>&1 | tail -22
+              --configs 0,1,2,1x2,2x2,4x1 --seconds 6 2>&1 | tail -24
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -113,7 +113,7 @@ jobs:
           $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           $versions = uv run python -c "from importlib.metadata import version as v; print(' | '.join(f'{p} {v(p)}' for p in ('paddlepaddle', 'paddleocr', 'torch', 'ultralytics')))"
-          $report = uv run python scripts/bench_ocr_isolation.py --configs 0,1,1x2,2x2 --seconds 5 | Select-Object -Last 22 | Out-String
+          $report = uv run python scripts/bench_ocr_isolation.py --configs 0,1,1x2,2x2 --seconds 5 | Select-Object -Last 24 | Out-String
           $fence = '```'
           "### OCR 进程隔离基准(Windows)`n$fence`n$report`n$versions`n$fence" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           Write-Output $report $versions

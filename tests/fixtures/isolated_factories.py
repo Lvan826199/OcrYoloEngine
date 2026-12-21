@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,14 @@ def marking_template_recognizer(
     )
     recognizer.marker = marker
     return recognizer
+
+
+def logging_template_recognizer(template_path: str, message: str) -> TemplateRecognizer:
+    """建识别器时用标准 logging 打一条 INFO 和一条 WARNING(真实识别器加载模型时也这么打日志)。"""
+    worker_logger = logging.getLogger("oye.test.worker")
+    worker_logger.info(message)
+    worker_logger.warning(message)
+    return template_recognizer(template_path)
 
 
 def missing_dependency() -> TemplateRecognizer:

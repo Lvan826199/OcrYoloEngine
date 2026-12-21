@@ -10,7 +10,8 @@ PaddleOCR 推理期间几乎全程占着 GIL。OCR 留在服务进程内时,同�
 1. 模板匹配单独跑的延迟(对照);
 2. OCR 单独跑:1 / 2 / 4 路并发的每秒完成数与延迟(文字少的赛车截图),外加一张文字多的
    菜单截图的单路延迟;
-3. 混合:2 路 OCR 不停地发,同时发模板匹配请求——看模板匹配被拖慢多少。
+3. 混合:2 路 OCR 不停地发,同时发模板匹配请求——看模板匹配被拖慢多少;
+4. 跑完后服务进程与单个 OCR 工作进程各占多少内存(Windows 上不量)。
 
 配置写成「进程数」或「进程数x线程数」:0 = OCR 在服务进程内;2 = 2 个工作进程、不配线程数;
 2x2 = 2 个工作进程、每个 2 个推理线程。
@@ -28,6 +29,7 @@ import argparse
 import base64
 import importlib.util
 import json
+import math
 import os
 import socket
 import statistics
@@ -103,6 +105,29 @@ class _Service:
             except httpx.HTTPError:
                 time.sleep(0.1)
         raise SystemExit("服务进程迟迟没有就绪")
+
+    def memory_mb(self) -> tuple[float, float]:
+        """(服务进程的常驻内存, 它最大的子进程的常驻内存),单位 MB;量不到的为 nan。
+
+        OCR 工作进程是服务进程的直接子进程;子进程里最大的那个就是加载了模型的工作进程。
+        """
+        try:
+            listing = subprocess.run(
+                ["ps", "-A", "-o", "pid=,ppid=,rss="], capture_output=True, text=True, timeout=10
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            return math.nan, math.nan
+        own = child = math.nan
+        for line in listing.splitlines():
+            fields = line.split()
+            if len(fields) != 3 or not all(field.isdigit() for field in fields):
+                continue
+            pid, parent, rss_kb = (int(field) for field in fields)
+            if pid == self._proc.pid:
+                own = rss_kb / 1024
+            elif parent == self._proc.pid and not rss_kb / 1024 <= child:
+                child = rss_kb / 1024
+        return own, child
 
     def stop(self) -> None:
         self._proc.terminate()
@@ -212,6 +237,8 @@ def _measure(config: str, args: argparse.Namespace, workdir: Path) -> dict[str, 
             result["match_mixed_p50"], result["match_mixed_p95"] = _latency(mixed[0])
             result["match_mixed_rps"] = len(mixed[0]) / wall
             result["ocr_mixed_rps"] = (len(mixed[1]) + len(mixed[2])) / wall
+            result["service_mb"], worker_mb = service.memory_mb()
+            result["worker_mb"] = worker_mb if ocr_workers else math.nan
             return result
     finally:
         service.stop()
@@ -293,11 +320,17 @@ def main() -> int:
         ("OCR 4 路 吞吐", "ocr4_rps", ".2f"),
         ("OCR 4 路 中位延迟", "ocr4_p50", ".0f"),
         ("文字多的图 1 路 中位延迟", "ocr_dense_p50", ".0f"),
+        ("服务进程内存 MB", "service_mb", ".0f"),
+        ("单个 OCR 工作进程内存 MB", "worker_mb", ".0f"),
     ]
     for label, key, fmt in rows:
         # 中文字符占两格:按显示宽度补齐,列才能对齐。
         pad = 28 - sum(2 if ord(ch) > 127 else 1 for ch in label)
-        print(label + " " * max(1, pad) + "".join(f"{results[c][key]:>10{fmt}}" for c in configs))
+        cells = (
+            f"{'-':>10}" if math.isnan(results[c][key]) else f"{results[c][key]:>10{fmt}}"
+            for c in configs
+        )
+        print(label + " " * max(1, pad) + "".join(cells))
     return 0
 
 

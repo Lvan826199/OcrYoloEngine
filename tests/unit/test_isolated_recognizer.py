@@ -104,6 +104,29 @@ def _child_pids() -> set[int | None]:
     return {child.pid for child in multiprocessing.active_children()}
 
 
+def _pid_alive(pid: int) -> bool:
+    """另一个进程是否还活着(不影响它)。"""
+    if os.name == "nt":
+        # Windows 上 os.kill(pid, 0) 不是探测而是直接结束进程,这里改用系统接口查询。
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            still_running = 0x00000102  # WAIT_TIMEOUT:等了 0 毫秒,进程还没结束
+            return bool(kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 0) == still_running)
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def _wait_until(predicate, timeout_s: float = 10.0) -> bool:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -528,7 +551,6 @@ def _write_helper(tmp_path: Path, body: str) -> Path:
     return script
 
 
-@pytest.mark.skipif(os.name == "nt", reason="用信号 0 探测外部进程是否存活,仅 POSIX 可用")
 def test_worker_exits_when_parent_process_dies(tmp_path, template_path):
     """服务进程被强杀(来不及做任何清理)时,工作进程读到管道 EOF 自行退出,不留孤儿。"""
     script = _write_helper(
@@ -550,23 +572,44 @@ def test_worker_exits_when_parent_process_dies(tmp_path, template_path):
     try:
         assert parent.stdout is not None
         worker_pid = int(parent.stdout.readline().strip())
-        os.kill(worker_pid, 0)  # 工作进程此刻活着
+        assert _pid_alive(worker_pid), "对照前提:工作进程此刻活着"
 
         parent.kill()
         parent.wait(10)
 
-        def gone() -> bool:
-            try:
-                os.kill(worker_pid, 0)
-            except ProcessLookupError:
-                return True
-            return False
-
-        assert _wait_until(gone, 10), "父进程被杀后工作进程应自行退出"
+        gone = _wait_until(lambda: not _pid_alive(worker_pid), 10)
+        assert gone, "父进程被杀后工作进程应自行退出"
     finally:
         if parent.poll() is None:
             parent.kill()
             parent.wait(10)
+
+
+def test_worker_logs_reach_stderr_in_service_log_format(template_path, scene, capfd):
+    """工作进程里的日志与服务进程同一种 JSON 格式、写到 stderr,INFO 级别也不丢:
+    识别器加载模型时的结论(比如某项配置是否生效)要能在服务日志里查到。"""
+    message = "worker-log 工作进程日志"
+    host = ProcessIsolatedRecognizer(
+        f"{_FACTORIES}:logging_template_recognizer",
+        name="template",
+        factory_kwargs={"template_path": template_path, "message": message},
+    )
+    try:
+        capfd.readouterr()  # 只看工作进程从这里开始打的
+        host.infer(scene, InferContext(conf_threshold=0.5, templates=[TEMPLATE_NAME]))
+    finally:
+        host.close()
+    captured = capfd.readouterr().err
+
+    records = []
+    for line in captured.splitlines():
+        if line.startswith("{"):
+            try:
+                records.append(json.loads(line))
+            except ValueError:
+                continue
+    mine = [(r["level"], r["message"]) for r in records if r.get("logger") == "oye.test.worker"]
+    assert mine == [("INFO", message), ("WARNING", message)], f"stderr 上实际收到:{captured!r}"
 
 
 def test_worker_never_touches_parent_stdout_or_stdin(tmp_path, template_path):
