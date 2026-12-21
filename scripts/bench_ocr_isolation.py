@@ -31,6 +31,7 @@ import importlib.util
 import json
 import math
 import os
+import platform
 import socket
 import statistics
 import subprocess
@@ -56,6 +57,26 @@ def _parse_config(config: str) -> tuple[int, int]:
     """「进程数」或「进程数x线程数」→ (OYE_OCR_WORKERS, OYE_OCR_WORKER_THREADS)。"""
     workers, _, threads = config.partition("x")
     return int(workers), int(threads or 0)
+
+
+def _cpu_model() -> str:
+    """CPU 型号(同样的核数,不同型号的数字差得很远;记下来才知道一组数字是在什么机器上测的)。"""
+    try:
+        if sys.platform.startswith("linux"):
+            for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+        if sys.platform == "darwin":
+            brand = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            return brand.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return platform.processor()
 
 
 def _free_port() -> int:
@@ -275,11 +296,13 @@ def main() -> int:
 
     load = os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0
     cores = os.cpu_count() or 1
-    print(f"CPU 逻辑核数 {cores},当前 1 分钟负载 {load:.2f}")
+    print(f"CPU:{_cpu_model() or '未知型号'},逻辑核数 {cores},当前 1 分钟负载 {load:.2f}")
     if load > cores / 4:
         print("  注意:机器现在不闲,下面的数字会偏慢、波动也大,仅供参考")
 
-    with tempfile.TemporaryDirectory(prefix="oye_bench_ocr_") as tmp:
+    # Windows 上服务进程是被强制结束的,它的 OCR 工作进程要过一会儿才退出,期间还占着日志文件:
+    # 临时目录删不掉就留给系统清理,不让基准因此报错。
+    with tempfile.TemporaryDirectory(prefix="oye_bench_ocr_", ignore_cleanup_errors=True) as tmp:
         workdir = Path(tmp)
         cv2.imwrite(str(workdir / "button.png"), scene[y : y + h, x : x + w])
         (workdir / "templates.yaml").write_text(
