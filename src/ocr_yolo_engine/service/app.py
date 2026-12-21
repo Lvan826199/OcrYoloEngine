@@ -29,6 +29,10 @@ from ocr_yolo_engine.settings import Settings
 _access_logger = logging.getLogger("ocr_yolo_engine.access")
 _logger = logging.getLogger(__name__)
 
+# 这些错误的根因在服务这边(资产、环境),答复里只带一句原因;完整的调用栈(连同原始异常)
+# 在这里记一次日志,运维凭 request_id 查。其余业务错误是调用方的问题或已在抛出处记过。
+_LOGGED_WITH_TRACEBACK = frozenset({ErrorCode.MODEL_LOAD_FAILED})
+
 
 def create_app(ctx: AppContext | None = None, settings: Settings | None = None) -> FastAPI:
     setup_logging()
@@ -98,6 +102,8 @@ def create_app(ctx: AppContext | None = None, settings: Settings | None = None) 
 
     @app.exception_handler(EngineError)
     async def _engine_error_handler(request: Request, exc: EngineError) -> JSONResponse:
+        if exc.code in _LOGGED_WITH_TRACEBACK:
+            _logger.error("%s", exc.message, exc_info=exc)
         headers = {}
         if exc.code.value == "OVERLOADED":
             headers["Retry-After"] = str(exc.details.get("retry_after", 1))

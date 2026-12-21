@@ -107,3 +107,173 @@ def test_spec_version_lookup():
     reg = ModelRegistry(_specs(), loader_fn=lambda s: s.name, cache_size=3)
     assert reg.spec("a").version == "v1"
     assert reg.list_models() == ["a", "b", "c"]
+
+
+# ---------------------------------------------------------------------------
+# 重新读取模型配置(服务不重启就换上新登记的模型)
+# ---------------------------------------------------------------------------
+
+
+def _loader_that_records(loaded: list[str]):
+    def loader(spec: ModelSpec) -> str:
+        loaded.append(f"{spec.name}@{spec.version}")
+        return f"obj-{spec.name}@{spec.version}"
+
+    return loader
+
+
+def test_replace_specs_reports_what_changed_and_drops_only_those_instances():
+    loaded: list[str] = []
+    reg = ModelRegistry(_specs(), loader_fn=_loader_that_records(loaded), cache_size=3)
+    for name in ("a", "b", "c"):
+        reg.get(name)
+
+    changes = reg.replace_specs(
+        {
+            "a": ModelSpec(name="a", path="a.pt", version="v1", classes={0: "cat"}),  # 没变
+            "b": ModelSpec(name="b", path="b-v2.pt", version="v2", classes={0: "dog"}),  # 变了
+            "d": ModelSpec(name="d", path="d.pt", version="v1"),  # 新增;c 被删掉
+        }
+    )
+
+    assert (changes.added, changes.changed, changes.removed) == (["d"], ["b"], ["c"])
+    assert reg.list_models() == ["a", "b", "d"]
+    assert reg.loaded_names() == ["a"], "没变的模型保持加载状态,变了的和删掉的丢弃实例"
+    assert reg.get("a") == "obj-a@v1"
+    assert reg.get("b") == "obj-b@v2"
+    assert loaded == ["a@v1", "b@v1", "c@v1", "b@v2"]  # a 没有重新加载
+    with pytest.raises(EngineError) as ei:
+        reg.get("c")
+    assert ei.value.code is ErrorCode.MODEL_NOT_FOUND
+
+
+def test_replace_specs_with_identical_specs_changes_nothing():
+    loaded: list[str] = []
+    reg = ModelRegistry(_specs(), loader_fn=_loader_that_records(loaded), cache_size=3)
+    reg.get("a")
+
+    changes = reg.replace_specs(_specs())  # 内容相同的另一批对象
+
+    assert (changes.added, changes.changed, changes.removed) == ([], [], [])
+    assert not changes
+    assert reg.loaded_names() == ["a"]
+
+
+@pytest.mark.parametrize(
+    "new_spec",
+    [
+        ModelSpec(name="a", path="other.pt", version="v1", classes={0: "cat"}),
+        ModelSpec(name="a", path="a.pt", version="v2", classes={0: "cat"}),
+        ModelSpec(name="a", path="a.pt", version="v1", classes={0: "cat", 1: "dog"}),
+        ModelSpec(name="a", path="a.pt", version="v1", classes={0: "cat"}, kind="yolo_world"),
+        ModelSpec(name="a", path="a.pt", version="v1", classes={0: "cat"}, default_classes=["x"]),
+    ],
+    ids=["路径", "版本", "类别", "种类", "默认提示词"],
+)
+def test_any_difference_in_a_spec_counts_as_changed(new_spec):
+    reg = ModelRegistry(_specs(), loader_fn=lambda s: object(), cache_size=3)
+    reg.get("a")
+
+    changes = reg.replace_specs({**_specs(), "a": new_spec})
+
+    assert changes.changed == ["a"]
+    assert reg.loaded_names() == []
+
+
+def test_resolve_returns_the_instance_together_with_the_spec_it_was_loaded_from():
+    reg = ModelRegistry(_specs(), loader_fn=lambda s: f"obj-{s.name}@{s.version}", cache_size=3)
+
+    obj, spec = reg.resolve("a")
+
+    assert obj == "obj-a@v1"
+    assert spec == _specs()["a"]
+    again, same_spec = reg.resolve("a")
+    assert again is obj and same_spec is spec
+
+
+def test_model_being_loaded_while_the_config_changes_is_used_once_but_not_kept():
+    """一个请求正在加载旧版本的权重,这时配置换成了新版本:
+    这个请求拿到的是旧实例配旧规格(两者配套,结果不会张冠李戴),但旧实例不留在注册表里——
+    否则之后的请求会一直用到已经被换掉的权重。
+    """
+    entered, release = threading.Event(), threading.Event()
+    loaded: list[str] = []
+
+    def loader(spec: ModelSpec) -> str:
+        loaded.append(spec.version)
+        if spec.version == "v1":
+            entered.set()
+            assert release.wait(10)
+        return f"obj-{spec.version}"
+
+    reg = ModelRegistry(_specs(), loader_fn=loader, cache_size=3)
+    in_flight: list[tuple[str, ModelSpec]] = []
+    thread = threading.Thread(target=lambda: in_flight.append(reg.resolve("a")))
+    thread.start()
+    assert entered.wait(10)
+
+    new_spec = ModelSpec(name="a", path="a-v2.pt", version="v2", classes={0: "cat", 1: "dog"})
+    reg.replace_specs({**_specs(), "a": new_spec})
+    release.set()
+    thread.join(10)
+
+    obj, spec = in_flight[0]
+    assert (obj, spec.version, spec.classes) == ("obj-v1", "v1", {0: "cat"})
+    assert reg.loaded_names() == [], "旧版本的实例不该被留下"
+    assert reg.resolve("a") == ("obj-v2", new_spec)
+    assert loaded == ["v1", "v2"]
+
+
+def test_model_removed_while_loading_is_not_kept_either():
+    entered, release = threading.Event(), threading.Event()
+
+    def loader(spec: ModelSpec) -> str:
+        entered.set()
+        assert release.wait(10)
+        return "obj"
+
+    reg = ModelRegistry(_specs(), loader_fn=loader, cache_size=3)
+    results: list[object] = []
+    thread = threading.Thread(target=lambda: results.append(reg.get("a")))
+    thread.start()
+    assert entered.wait(10)
+
+    reg.replace_specs({})
+    release.set()
+    thread.join(10)
+
+    assert results == ["obj"]  # 已经开始的请求照常完成
+    assert reg.loaded_names() == [] and reg.list_models() == []
+
+
+def test_reload_while_a_load_is_in_flight_still_reads_the_weights_again():
+    """权重文件原地换成了新的,随后调 reload;此刻恰好有一个请求正在加载(读到的是旧文件)。
+    reload 必须重新读文件,而不是等那次加载完、把它读到的旧权重当成结果。
+    """
+    entered, release = threading.Event(), threading.Event()
+    loads: list[int] = []
+
+    def loader(spec: ModelSpec) -> str:
+        loads.append(len(loads) + 1)
+        if loads[-1] == 1:  # 第一次加载:读的是「旧文件」,停在半路
+            entered.set()
+            assert release.wait(10)
+            return "old weights"
+        return "new weights"
+
+    reg = ModelRegistry(_specs(), loader_fn=loader, cache_size=3)
+    first = threading.Thread(target=lambda: reg.get("a"))
+    first.start()
+    assert entered.wait(10)
+
+    reloaded: list[object] = []
+    second = threading.Thread(target=lambda: reloaded.append(reg.reload("a")))
+    second.start()
+    time.sleep(0.1)  # 让 reload 先执行到「等前一次加载结束」
+    release.set()
+    first.join(10)
+    second.join(10)
+
+    assert reloaded == ["new weights"]
+    assert reg.get("a") == "new weights"
+    assert loads == [1, 2]

@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFil
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
-from ocr_yolo_engine.errors import EngineError, ErrorCode
+from ocr_yolo_engine.config_loader import load_model_specs
+from ocr_yolo_engine.errors import ConfigError, EngineError, ErrorCode
 from ocr_yolo_engine.observability import metrics
 from ocr_yolo_engine.pipeline_runner import run_recognition
 from ocr_yolo_engine.preprocessing.pipeline import enforce_byte_limit
@@ -263,6 +264,42 @@ async def recognize_upload(
 def list_models(request: Request) -> dict[str, Any]:
     reg = _ctx(request).registry
     return {"models": [{"name": n, "version": reg.spec(n).version} for n in reg.list_models()]}
+
+
+@router.post(
+    "/v1/models/reload-config",
+    dependencies=_AUTH,
+    tags=["资产管理"],
+    summary="重新读取模型配置",
+    description="不重启服务,重新读取 `configs/models.yaml`:新登记的模型马上能用,"
+    "删掉的不再提供,内容变了的(路径、版本、类别等)下次用到时按新配置重新加载;"
+    "没变的模型保持加载状态。"
+    "\n\n配置文件写错时返回 `422`,服务继续使用原来的配置,`details.reason` 里说明错在哪。"
+    "\n\n用法:训练出新模型并登记之后调一次(`training/register_model.py --notify` 会替你调)。",
+)
+def reload_models_config(request: Request) -> dict[str, Any]:
+    ctx = _ctx(request)
+    try:
+        specs = load_model_specs(ctx.settings.models_config_path)
+    except ConfigError as exc:
+        raise EngineError(
+            ErrorCode.VALIDATION_ERROR,
+            "模型配置有误,服务继续使用原来的配置",
+            details={"reason": str(exc)},
+        ) from exc
+    changes = ctx.registry.replace_specs(specs)
+    if changes:
+        # 缓存里可能有旧模型算出来的结果,整体清空(关闭态为 no-op)。
+        ctx.cache.clear()
+    return {
+        "status": "reloaded" if changes else "unchanged",
+        "added": changes.added,
+        "changed": changes.changed,
+        "removed": changes.removed,
+        "models": [
+            {"name": n, "version": ctx.registry.spec(n).version} for n in ctx.registry.list_models()
+        ],
+    }
 
 
 @router.post(

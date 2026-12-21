@@ -19,6 +19,7 @@ def test_engine_error_carries_code_and_status():
         (ErrorCode.PATH_NOT_ALLOWED, 403),
         (ErrorCode.DEPENDENCY_NOT_INSTALLED, 503),
         (ErrorCode.MODEL_NOT_FOUND, 404),
+        (ErrorCode.MODEL_LOAD_FAILED, 500),
         (ErrorCode.TEMPLATE_NOT_FOUND, 404),
         (ErrorCode.OVERLOADED, 503),
         (ErrorCode.TIMEOUT, 504),

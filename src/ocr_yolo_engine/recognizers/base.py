@@ -41,6 +41,11 @@ class InferContext:
     templates: list[str] = field(default_factory=list)
     # 开放词汇提示词(仅 yolo_world 用),保序:下标即类别下标。
     classes: list[str] = field(default_factory=list)
+    # 这次推理实际用的模型版本,管线据此写响应里的 model_version。管线在推理开始时先按当前
+    # 配置填上;基于模型注册表的识别器取到模型后,应改成与那份权重配套的版本号(权重、类别表、
+    # 版本号出自同一份配置,服务运行中换配置也不会对不上)。放进工作进程的识别器带不回它的改动;
+    # 目前只有 OCR 走进程隔离,它不用模型注册表。
+    model_version: str | None = None
 
 
 class Recognizer(ABC):

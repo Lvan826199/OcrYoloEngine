@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import time
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -174,9 +175,16 @@ def _run_single_method(
     # 基于注册表的识别器(yolo/yolo_world/...)按模型名加锁,识别器自述能力,不按方法名硬编码。
     model_key = req.model if recognizer.uses_model_registry and req.model else method
     started = time.perf_counter()
+    # 每个方法一份上下文:里面的 model_version 记的是这次推理实际用的模型版本。
+    # 服务随后重新读取了模型配置(换了版本,甚至删了这个模型),这个请求照常算完,
+    # 报告的仍是它实际用的那个版本。
+    method_ctx = replace(infer_ctx)
 
     def _infer() -> list[RawDetection]:
-        return recognizer.infer(cropped, infer_ctx)
+        if recognizer.uses_model_registry and req.model:
+            # 推理开始时先按当前配置填上;识别器取到模型后,会改成与那份权重配套的版本号。
+            method_ctx.model_version = ctx.registry.spec(req.model).version
+        return recognizer.infer(cropped, method_ctx)
 
     try:
         raws = ctx.executor.submit(
@@ -193,17 +201,12 @@ def _run_single_method(
     metrics.record(method, elapsed_ms, ok=True)
     detections = finalize_detections(list(raws), offset=offset, full_w=full_w, full_h=full_h)
 
-    model_version = (
-        ctx.registry.spec(req.model).version
-        if recognizer.uses_model_registry and req.model
-        else None
-    )
     template_versions = (
         _template_versions(ctx, req.templates) if method == "template" and req.templates else None
     )
     return MethodResult(
         detections=detections,
-        model_version=model_version,
+        model_version=method_ctx.model_version,
         template_versions=template_versions,
         elapsed_ms=elapsed_ms,
     )

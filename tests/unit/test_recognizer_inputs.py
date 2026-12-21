@@ -18,7 +18,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ocr_yolo_engine.models.registry import ModelSpec
+from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
 from ocr_yolo_engine.recognizers.base import InferContext
 from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
 from ocr_yolo_engine.recognizers.yolo import YoloRecognizer
@@ -87,23 +87,16 @@ class _CapturingModel:
         return [_Result(_Boxes([[10.0, 20.0, 110.0, 220.0]], [0.75], [1.0]))]
 
 
-class _Registry:
-    def __init__(self, model: _CapturingModel, spec: ModelSpec) -> None:
-        self._model = model
-        self._spec = spec
-
-    def get(self, name: str) -> _CapturingModel:
-        return self._model
-
-    def spec(self, name: str) -> ModelSpec:
-        return self._spec
+def _registry(model: _CapturingModel, spec: ModelSpec) -> ModelRegistry:
+    """真实的注册表;「加载权重」这一步直接交出上面的模型替身。"""
+    return ModelRegistry({spec.name: spec}, loader_fn=lambda _spec: model, cache_size=1)
 
 
 def test_yolo_feeds_bgr_and_reads_boxes_from_device():
     bgr, rgb = _real_scene()
     model = _CapturingModel()
     spec = ModelSpec(name="m", path="m.pt", version="v1", classes={1: "kart"})
-    out = YoloRecognizer(registry=_Registry(model, spec)).infer(
+    out = YoloRecognizer(registry=_registry(model, spec)).infer(
         rgb, InferContext(conf_threshold=0.25, model="m")
     )
     assert len(model.seen) == 1
@@ -118,7 +111,7 @@ def test_yolo_world_feeds_bgr_and_reads_boxes_from_device():
     bgr, rgb = _real_scene()
     model = _CapturingModel()
     spec = ModelSpec(name="w", path="w.pt", version="v2", kind="yolo_world")
-    out = YoloWorldRecognizer(registry=_Registry(model, spec)).infer(
+    out = YoloWorldRecognizer(registry=_registry(model, spec)).infer(
         rgb, InferContext(conf_threshold=0.25, model="w", classes=["coin", "kart"])
     )
     assert model.prompts == [["coin", "kart"]]
@@ -135,7 +128,7 @@ def test_yolo_accepts_non_contiguous_roi_view():
     spec = ModelSpec(name="m", path="m.pt", version="v1", classes={})
     view = rgb[100:300, 200:500]
     assert not view.flags.c_contiguous
-    YoloRecognizer(registry=_Registry(model, spec)).infer(
+    YoloRecognizer(registry=_registry(model, spec)).infer(
         view, InferContext(conf_threshold=0.25, model="m")
     )
     assert np.array_equal(model.seen[0], bgr[100:300, 200:500])

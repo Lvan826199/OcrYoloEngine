@@ -14,6 +14,7 @@ class ErrorCode(StrEnum):
     VALIDATION_ERROR = "VALIDATION_ERROR"
     DEPENDENCY_NOT_INSTALLED = "DEPENDENCY_NOT_INSTALLED"
     MODEL_NOT_FOUND = "MODEL_NOT_FOUND"
+    MODEL_LOAD_FAILED = "MODEL_LOAD_FAILED"
     TEMPLATE_NOT_FOUND = "TEMPLATE_NOT_FOUND"
     TEMPLATE_CONFLICT = "TEMPLATE_CONFLICT"
     OVERLOADED = "OVERLOADED"
@@ -29,6 +30,8 @@ _STATUS: dict[ErrorCode, int] = {
     ErrorCode.VALIDATION_ERROR: 422,
     ErrorCode.DEPENDENCY_NOT_INSTALLED: 503,
     ErrorCode.MODEL_NOT_FOUND: 404,
+    # 模型登记了,权重文件却读不出来:服务这边的资产有问题,调用方重试没有用
+    ErrorCode.MODEL_LOAD_FAILED: 500,
     ErrorCode.TEMPLATE_NOT_FOUND: 404,
     ErrorCode.TEMPLATE_CONFLICT: 409,
     ErrorCode.OVERLOADED: 503,
@@ -59,3 +62,14 @@ class EngineError(Exception):
             "message": self.message,
             "details": self.details,
         }
+
+
+class ConfigError(ValueError):
+    """配置文件(模型 / 模板的 yaml)写错了。消息点名错在哪,path 是出错的那份文件。
+
+    启动命令据此只给一句说明、不给调用栈;运行中重新读取配置时据此保留原来的配置。
+    """
+
+    def __init__(self, message: str, path: str) -> None:
+        super().__init__(message)
+        self.path = path
