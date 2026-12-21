@@ -184,3 +184,78 @@ def test_cached_results_are_dropped_only_when_the_models_actually_changed(config
     config.write_text(TWO_MODELS, encoding="utf-8")
     assert client.post("/v1/models/reload-config").json()["status"] == "reloaded"
     assert _match(client) == "MISS"
+
+
+# ---------------------------------------------------------------------------
+# 真实的服务进程 + 真实的登记脚本
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def service(tmp_path: Path):
+    from tests.fixtures.http_service import ServiceProcess
+
+    workdir = tmp_path / "service"
+    workdir.mkdir()
+    process = ServiceProcess(workdir)
+    try:
+        process.wait_ready()
+        yield process, workdir
+    finally:
+        process.stop()
+
+
+def _register(*args: object):
+    from tests.fixtures.training_tools import run_tool
+
+    return run_tool("register_model.py", *args)
+
+
+def test_register_script_tells_the_running_service_and_the_model_is_available(service, tmp_path):
+    """训练完的最后一步:登记脚本带 --notify,正在运行的服务不重启就认得新模型。"""
+    process, workdir = service
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"weights")
+    assert process.request("GET", "/v1/models") == (200, {"models": []})
+
+    done = _register(
+        "--weights", weights, "--name", "game_a", "--classes", "boss,coin",
+        "--models-config", workdir / "models.yaml", "--store", workdir / "store",
+        "--notify", process.base,
+    )  # fmt: skip
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "服务已重新读取配置,game_a(版本 v1)现在就能用" in done.stdout
+    assert process.request("GET", "/v1/models") == (
+        200,
+        {"models": [{"name": "game_a", "version": "v1"}]},
+    )
+
+    again = _register(
+        "--weights", weights, "--name", "game_a", "--classes", "boss,coin",
+        "--models-config", workdir / "models.yaml", "--store", workdir / "store",
+        "--notify", process.base,
+    )  # fmt: skip
+    assert again.returncode == 0, again.stdout
+    assert process.request("GET", "/v1/models")[1] == {
+        "models": [{"name": "game_a", "version": "v2"}]
+    }
+
+
+def test_register_script_says_so_when_the_service_reads_a_different_config(service, tmp_path):
+    """常见的坑:登记写进了一份配置文件,服务读的却是另一份。脚本要说出来,而不是报「成功」。"""
+    process, _workdir = service
+    weights = tmp_path / "best.pt"
+    weights.write_bytes(b"weights")
+
+    done = _register(
+        "--weights", weights, "--name", "game_a", "--classes", "boss",
+        "--models-config", tmp_path / "elsewhere" / "models.yaml",
+        "--store", tmp_path / "elsewhere" / "store",
+        "--notify", process.base,
+    )  # fmt: skip
+
+    assert done.returncode == 2, done.stdout
+    assert "服务也重新读取了配置,但它那边没有 game_a(版本 v1)" in done.stdout
+    assert "OYE_MODELS_CONFIG_PATH" in done.stdout
+    assert process.request("GET", "/v1/models") == (200, {"models": []})

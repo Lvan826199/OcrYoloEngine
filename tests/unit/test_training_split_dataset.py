@@ -1,0 +1,229 @@
+"""数据集划分(training/split_dataset.py):真实的图片与标签文件,像用户一样运行脚本。"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import yaml
+
+from tests.fixtures.training_tools import load_tool, run_tool, write_image, write_label
+
+
+def _export(directory: Path, count: int = 20, *, classes_txt: bool = True) -> Path:
+    """模拟标注工具导出的目录:图片与同名 .txt 放在一起,外加 classes.txt。"""
+    for index in range(count):
+        write_image(directory / f"shot_{index:03d}.png", seed=index)
+        rows = [f"{index % 2} 0.5 0.5 0.2 0.2", f"{(index + 1) % 2} 0.2 0.2 0.1 0.1"]
+        write_label(directory / f"shot_{index:03d}.txt", rows)
+    if classes_txt:
+        (directory / "classes.txt").write_text("enemy\ncoin\n", encoding="utf-8")
+    return directory
+
+
+def _split(*args: str | Path):
+    return run_tool("split_dataset.py", *args)
+
+
+def _snapshot(directory: Path) -> dict[str, str]:
+    return {
+        item.relative_to(directory).as_posix(): hashlib.sha1(item.read_bytes()).hexdigest()
+        for item in sorted(directory.rglob("*"))
+        if item.is_file()
+    }
+
+
+def _stems(directory: Path) -> list[str]:
+    return sorted(item.stem for item in directory.iterdir())
+
+
+def test_export_directory_becomes_a_trainable_dataset(tmp_path):
+    source = _export(tmp_path / "export")
+    before = _snapshot(source)
+    out = tmp_path / "dataset"
+
+    done = _split("--images", source, "--out", out)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "训练集 16 张,验证集 4 张" in done.stdout
+    assert "结论:没有" in done.stdout  # 划分完自动体检,且没有错误
+    train, val = _stems(out / "images" / "train"), _stems(out / "images" / "val")
+    assert len(train) == 16 and len(val) == 4
+    assert sorted(train + val) == [f"shot_{index:03d}" for index in range(20)]  # 不重不漏
+    assert _stems(out / "labels" / "train") == train and _stems(out / "labels" / "val") == val
+    for split in ("train", "val"):
+        for image in (out / "images" / split).iterdir():
+            assert image.read_bytes() == (source / image.name).read_bytes()
+            label = out / "labels" / split / f"{image.stem}.txt"
+            assert label.read_text(encoding="utf-8") == (source / label.name).read_text(
+                encoding="utf-8"
+            )
+    config = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
+    assert config == {
+        "train": "images/train",
+        "val": "images/val",
+        "names": {0: "enemy", 1: "coin"},
+    }
+    assert _snapshot(source) == before, "原始目录不应被改动"
+
+
+def test_dataset_can_be_moved_because_data_yaml_has_no_absolute_path(tmp_path):
+    out = tmp_path / "dataset"
+    assert _split("--images", _export(tmp_path / "export"), "--out", out).returncode == 0
+    moved = tmp_path / "elsewhere" / "renamed"
+    moved.parent.mkdir()
+    out.rename(moved)
+
+    done = run_tool("check_dataset.py", "--data", moved / "data.yaml")
+
+    assert done.returncode == 0, done.stdout
+    assert f"数据根目录:{moved.resolve()}" in done.stdout
+
+
+def test_same_seed_gives_the_same_split_and_another_seed_a_different_one(tmp_path):
+    source = _export(tmp_path / "export", 30)
+    results = []
+    for name, seed in (("a", "7"), ("b", "7"), ("c", "8")):
+        out = tmp_path / name
+        assert _split("--images", source, "--out", out, "--seed", seed).returncode == 0
+        results.append(_stems(out / "images" / "val"))
+
+    assert results[0] == results[1]
+    assert results[0] != results[2]
+
+
+def test_val_ratio_controls_the_share(tmp_path):
+    source = _export(tmp_path / "export", 20)
+    out = tmp_path / "dataset"
+
+    assert _split("--images", source, "--out", out, "--val-ratio", "0.5").returncode == 0
+
+    assert len(_stems(out / "images" / "val")) == 10
+    for bad in ("0", "1", "1.5"):
+        refused = _split("--images", source, "--out", tmp_path / "x", "--val-ratio", bad)
+        assert refused.returncode == 1 and "--val-ratio 应该在 0 和 1 之间" in refused.stdout
+
+
+def test_labels_in_a_separate_directory_and_names_from_the_command_line(tmp_path):
+    images, labels = tmp_path / "shots", tmp_path / "txt"
+    for index in range(6):
+        write_image(images / f"s{index}.jpg", seed=index)
+        write_label(labels / f"s{index}.txt", ["1 0.5 0.5 0.2 0.2"])
+    out = tmp_path / "dataset"
+
+    done = _split("--images", images, "--labels", labels, "--out", out, "--names", "boss, 金币")
+
+    assert done.returncode == 0, done.stdout
+    config = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
+    assert config["names"] == {0: "boss", 1: "金币"}
+    assert len(list((out / "images" / "train").glob("*.jpg"))) == 5
+
+
+def test_class_names_that_yaml_would_misread_are_quoted(tmp_path):
+    """类别名是 on、123、带冒号的词时,写进 data.yaml 再读出来必须还是原来的字符串。"""
+    source = _export(tmp_path / "export", 6, classes_txt=False)
+    out = tmp_path / "dataset"
+
+    done = _split("--images", source, "--out", out, "--names", "on,123")
+    assert done.returncode == 0, done.stdout
+    config = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
+    assert config["names"] == {0: "on", 1: "123"}
+
+    common = load_tool("_common")
+    for name in ("on", "null", "123", "1.5", "a: b", "# 不是注释", "带 空格", "金币", "x'y\"z"):
+        text = f"names:\n  0: {common.yaml_scalar(name)}\n"
+        assert yaml.safe_load(text) == {"names": {0: name}}, name
+
+
+def test_images_without_a_label_file_are_left_out_unless_asked(tmp_path):
+    source = _export(tmp_path / "export", 10)
+    for index in range(3):
+        write_image(source / f"unlabeled_{index}.png", seed=100 + index)
+
+    default = tmp_path / "default"
+    done = _split("--images", source, "--out", default)
+    assert done.returncode == 0
+    assert "有 3 张图没有同名的标签文件,没有纳入" in done.stdout
+    kept = _stems(default / "images" / "train") + _stems(default / "images" / "val")
+    assert len(kept) == 10 and not any(stem.startswith("unlabeled") for stem in kept)
+
+    included = tmp_path / "included"
+    done = _split("--images", source, "--out", included, "--include-unlabeled")
+    assert done.returncode == 0
+    assert "其中 3 张没有标签的图按背景图纳入" in done.stdout
+    labels = list((included / "labels").rglob("unlabeled_*.txt"))
+    assert len(labels) == 3 and all(label.read_text(encoding="utf-8") == "" for label in labels)
+
+
+def test_existing_output_is_not_overwritten_without_force(tmp_path):
+    source = _export(tmp_path / "export", 10)
+    out = tmp_path / "dataset"
+    assert _split("--images", source, "--out", out).returncode == 0
+    (out / "notes.txt").write_text("我自己的笔记", encoding="utf-8")
+    before = _snapshot(out)
+
+    refused = _split("--images", source, "--out", out, "--seed", "9")
+    assert refused.returncode == 1
+    assert "输出目录里已经有数据了" in refused.stdout
+    assert _snapshot(out) == before
+
+    forced = _split("--images", source, "--out", out, "--seed", "9", "--force")
+    assert forced.returncode == 0
+    after = _snapshot(out)
+    assert after != before
+    assert (out / "notes.txt").read_text(encoding="utf-8") == "我自己的笔记"  # 别的文件不动
+    assert len([name for name in after if name.startswith("images/")]) == 10  # 没有旧文件残留
+
+
+def test_inputs_that_cannot_be_split_are_explained(tmp_path):
+    source = _export(tmp_path / "export", 6, classes_txt=False)
+
+    no_names = _split("--images", source, "--out", tmp_path / "a")
+    assert no_names.returncode == 1 and "不知道类别名" in no_names.stdout
+
+    write_image(source / "shot_000.jpg", seed=50)  # 与 shot_000.png 主文件名相同
+    clash = _split("--images", source, "--out", tmp_path / "b", "--names", "a,b")
+    assert clash.returncode == 1 and "主文件名相同" in clash.stdout
+
+    missing = _split("--images", tmp_path / "nope", "--out", tmp_path / "c", "--names", "a")
+    assert missing.returncode == 1 and "图片目录不存在" in missing.stdout
+
+    empty = tmp_path / "only_images"
+    write_image(empty / "a.png")
+    write_image(empty / "b.png", seed=2)
+    unlabeled = _split("--images", empty, "--out", tmp_path / "d", "--names", "a")
+    assert unlabeled.returncode == 1 and "能用的图片不足 2 张" in unlabeled.stdout
+
+    duplicated = _split("--images", empty, "--out", tmp_path / "e", "--names", "a,a")
+    assert duplicated.returncode == 1 and "类别名有重复" in duplicated.stdout
+    for name in "abcde":
+        assert not (tmp_path / name).exists(), "被拒绝的划分不应留下输出目录"
+
+
+def test_split_that_produces_broken_data_exits_non_zero(tmp_path):
+    """划分完自动体检;标签有错(这里是类别索引超出类别数)时退出码非 0。"""
+    source = _export(tmp_path / "export", 6)
+    write_label(source / "shot_000.txt", ["5 0.5 0.5 0.2 0.2"])
+
+    done = _split("--images", source, "--out", tmp_path / "dataset")
+
+    assert done.returncode == 1
+    assert "类别索引 5 不在 data.yaml 的 names 里" in done.stdout
+    assert "下一步训练" not in done.stdout
+
+
+def test_plan_keeps_every_class_on_both_sides_when_possible():
+    tool = load_tool("split_dataset")
+    common = [(f"img{index:02d}", {0}) for index in range(40)]
+    rare = [("rare_a", {0, 1}), ("rare_b", {1})]  # 类别 1 只出现在两张图里
+    lonely = [("lonely", {2})]  # 类别 2 只出现在一张图里:没法两边都有
+
+    for seed in range(25):
+        train, val = tool.plan_split(common + rare + lonely, 0.2, seed)
+        assert sorted(train + val) == sorted(name for name, _ in common + rare + lonely)
+        assert len({"rare_a", "rare_b"} & set(train)) == 1, f"seed={seed}"
+        assert len({"rare_a", "rare_b"} & set(val)) == 1, f"seed={seed}"
+        assert 7 <= len(val) <= 10, f"seed={seed}: 验证集 {len(val)} 张"
+
+    assert tool.plan_split(common, 0.2, 3) == tool.plan_split(list(reversed(common)), 0.2, 3)
+    assert tool.plan_split([("a", {0}), ("b", {0})], 0.01, 0) in ((["a"], ["b"]), (["b"], ["a"]))

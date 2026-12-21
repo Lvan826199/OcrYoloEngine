@@ -6,6 +6,7 @@ training/ 与 src 隔离(不打包、不被服务 import),故用 subprocess 真�
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -66,14 +67,54 @@ def test_demo_dataset_structure_and_labels(tmp_path):
 
 
 def test_demo_dataset_data_yaml_matches_layout(tmp_path):
-    """data.yaml:路径指向生成目录,names 为 enemy/coin 且索引连续。"""
+    """data.yaml:不写死绝对路径(数据根目录就是它所在的目录),names 为 enemy/coin 且索引连续。"""
     out = tmp_path / "ds"
     _generate(out)
     data = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
-    assert Path(data["path"]) == out.resolve()
+    assert "path" not in data, "写死绝对路径的话,数据集挪个地方就不能用了"
     assert data["train"] == "images/train"
     assert data["val"] == "images/val"
     assert data["names"] == {0: "enemy", 1: "coin"}
+
+
+def test_demo_dataset_still_works_after_being_moved(tmp_path):
+    """整个目录挪到别处,体检照样通过(训练框架按 data.yaml 所在的目录找图)。"""
+    from tests.fixtures.training_tools import run_tool
+
+    out = tmp_path / "ds"
+    _generate(out, train=12, val=6)
+    moved = tmp_path / "elsewhere" / "ds"
+    moved.parent.mkdir()
+    out.rename(moved)
+
+    report_file = tmp_path / "report.json"
+    checked = run_tool("check_dataset.py", "--data", moved / "data.yaml", "--json", report_file)
+
+    assert checked.returncode == 0, checked.stdout
+    report = json.loads(report_file.read_text(encoding="utf-8"))
+    assert Path(report["root"]) == moved.resolve()
+    assert {name: split["images"] for name, split in report["splits"].items()} == {
+        "train": 12,
+        "val": 6,
+    }
+    assert report["errors"] == []
+
+
+def test_demo_dataset_can_include_an_unlabeled_pool(tmp_path):
+    """--unlabeled:另外生成一批没有标签的图,给预标注和自训练用。"""
+    out = tmp_path / "ds"
+    subprocess.run(
+        [sys.executable, str(_SCRIPT), "--out", str(out), "--train", "3", "--val", "2"]
+        + ["--unlabeled", "5", "--seed", "7"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    pool = sorted((out / "unlabeled").iterdir())
+    assert [p.suffix for p in pool] == [".png"] * 5
+    assert all(cv2.imread(str(p)) is not None for p in pool)
+    assert not (out / "labels" / "unlabeled").exists()
 
 
 def test_demo_dataset_deterministic_with_seed(tmp_path):

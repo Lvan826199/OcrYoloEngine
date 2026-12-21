@@ -8,6 +8,8 @@
 
 用法:
   uv run python training/make_demo_dataset.py --out training/demo_dataset
+  uv run python training/make_demo_dataset.py --out training/demo_dataset --unlabeled 200
+      # 另外生成 200 张没有标签的图(放在 unlabeled/ 下),给预标注、自训练的教程用
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from _common import make_stdout_safe
+from _common import make_stdout_safe, write_data_yaml
 
 NAMES = {0: "enemy", 1: "coin"}
 
@@ -66,7 +68,7 @@ def _make_image(rng: np.random.Generator, imgsz: int) -> tuple[np.ndarray, list[
     return img, labels
 
 
-def generate(out: Path, train: int, val: int, imgsz: int, seed: int) -> None:
+def generate(out: Path, train: int, val: int, imgsz: int, seed: int, unlabeled: int = 0) -> None:
     rng = np.random.default_rng(seed)
     for split, count in (("train", train), ("val", val)):
         img_dir = out / "images" / split
@@ -82,13 +84,18 @@ def generate(out: Path, train: int, val: int, imgsz: int, seed: int) -> None:
             cv2.imwrite(str(img_dir / f"{stem}.png"), img)
             (label_dir / f"{stem}.txt").write_text("\n".join(labels) + "\n", encoding="utf-8")
 
-    names_lines = "\n".join(f"  {idx}: {name}" for idx, name in NAMES.items())
-    (out / "data.yaml").write_text(
-        f"path: {out.resolve()}\ntrain: images/train\nval: images/val\nnames:\n{names_lines}\n",
-        encoding="utf-8",
-    )
+    if unlabeled:
+        pool = out / "unlabeled"
+        pool.mkdir(parents=True, exist_ok=True)
+        for i in range(unlabeled):
+            img, _labels = _make_image(rng, imgsz)  # 同样的画面,只是不写标签
+            cv2.imwrite(str(pool / f"unlabeled_{i:04d}.png"), img)
+
+    write_data_yaml(out / "data.yaml", NAMES)
     print(f"demo 数据集已生成:{out.resolve()}")
     print(f"  train={train} 张,val={val} 张,类别:{NAMES}")
+    if unlabeled:
+        print(f"  另有 {unlabeled} 张没有标签的图:{(out / 'unlabeled').resolve()}")
     print(f"  下一步训练:uv run python training/train.py --data {out / 'data.yaml'} --epochs 5")
 
 
@@ -100,8 +107,9 @@ def main() -> None:
     parser.add_argument("--val", type=int, default=10, help="验证集张数")
     parser.add_argument("--imgsz", type=int, default=320, help="图片边长(像素)")
     parser.add_argument("--seed", type=int, default=42, help="随机种子(可复现)")
+    parser.add_argument("--unlabeled", type=int, default=0, help="另外生成多少张没有标签的图")
     args = parser.parse_args()
-    generate(Path(args.out), args.train, args.val, args.imgsz, args.seed)
+    generate(Path(args.out), args.train, args.val, args.imgsz, args.seed, args.unlabeled)
 
 
 if __name__ == "__main__":
