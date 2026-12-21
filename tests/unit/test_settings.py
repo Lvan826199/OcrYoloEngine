@@ -16,16 +16,19 @@ def test_defaults_match_spec():
     assert s.max_image_pixels == 4096 * 4096
     assert s.allowed_path_roots == []
     assert s.api_keys == []
+    assert s.template_workers == 0  # 0 = 按 CPU 核数自动
 
 
 def test_env_override(monkeypatch):
     monkeypatch.setenv("OYE_DEVICE", "cpu")
     monkeypatch.setenv("OYE_MAX_WORKERS", "8")
     monkeypatch.setenv("OYE_API_KEYS", '["k1","k2"]')
+    monkeypatch.setenv("OYE_TEMPLATE_WORKERS", "2")
     s = Settings()
     assert s.device == "cpu"
     assert s.max_workers == 8
     assert s.api_keys == ["k1", "k2"]
+    assert s.template_workers == 2
 
 
 def test_auth_enabled_flag():
@@ -45,6 +48,7 @@ def test_auth_enabled_flag():
         {"request_timeout_s": 0},
         {"max_image_bytes": 0},
         {"max_image_pixels": 0},
+        {"template_workers": -1},
     ],
 )
 def test_invalid_runtime_limits_rejected(kwargs):

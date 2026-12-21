@@ -64,7 +64,9 @@ def build_context(settings: Settings | None = None) -> AppContext:
         "ocr": OcrRecognizer(settings=settings),
         "yolo": YoloRecognizer(registry=registry),
         "yolo_world": YoloWorldRecognizer(registry=registry),
-        "template": TemplateRecognizer(store=template_store),
+        "template": TemplateRecognizer(
+            store=template_store, max_parallel=settings.template_workers
+        ),
     }
     cache: ResultCache
     if settings.result_cache_size > 0:

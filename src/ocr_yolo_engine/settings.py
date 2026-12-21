@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     max_workers: int = Field(default=4, ge=1)
     max_queue: int = Field(default=32, ge=0)
     request_timeout_s: int = Field(default=30, gt=0)
+    # 模板匹配单请求内(模板 × 尺度)的并行度:0 = 自动(不超过 8 与 CPU 核数),1 = 关闭并行。
+    template_workers: int = Field(default=0, ge=0)
 
     max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     max_image_pixels: int = Field(default=4096 * 4096, gt=0)
