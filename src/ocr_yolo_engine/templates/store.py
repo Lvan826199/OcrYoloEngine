@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,13 +13,54 @@ import numpy as np
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 
+# 单个模板最多配置的尺度档数:每一档都是一次全图匹配,封顶防止配置失误拖垮请求。
+MAX_TEMPLATE_SCALES = 16
+# 单档缩放倍数上限(模板放大 10 倍以上没有实际意义)。
+MAX_TEMPLATE_SCALE = 10.0
+
 
 @dataclass
 class TemplateSpec:
     name: str
     path: str
     version: str
+    # 可选参数:threshold(匹配阈值)、scales(匹配尺度列表,不配则用识别器默认五档)。
     params: dict[str, Any] = field(default_factory=dict)
+
+
+def normalize_scales(value: object) -> list[float]:
+    """把模板 params.scales 规范化为 float 列表(去重、保持首次出现的顺序)。
+
+    接受单个数或数的列表;每档须为有限正数且不超过 MAX_TEMPLATE_SCALE,
+    去重后最多 MAX_TEMPLATE_SCALES 档。非法时抛 ValueError。
+    """
+    if isinstance(value, bool):
+        raise ValueError("scales 必须是数字或数字列表")
+    items = [value] if isinstance(value, (int, float)) else value
+    if not isinstance(items, (list, tuple)) or not items:
+        raise ValueError("scales 必须是非空的数字列表")
+    scales: list[float] = []
+    for item in items:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            raise ValueError(f"scales 含非数字项:{item!r}")
+        scale = float(item)
+        if not math.isfinite(scale) or not 0 < scale <= MAX_TEMPLATE_SCALE:
+            raise ValueError(f"scales 每档须大于 0 且不超过 {MAX_TEMPLATE_SCALE:g}:{item!r}")
+        if scale not in scales:
+            scales.append(scale)
+    if len(scales) > MAX_TEMPLATE_SCALES:
+        raise ValueError(f"scales 最多 {MAX_TEMPLATE_SCALES} 档,实际 {len(scales)} 档")
+    return scales
+
+
+def normalize_template_params(params: Mapping[str, Any] | None) -> dict[str, Any]:
+    """规范化模板 params,返回新字典;目前只有 scales 需要校验。非法时抛 ValueError。"""
+    out = dict(params or {})
+    if out.get("scales") is None:
+        out.pop("scales", None)  # yaml 里写了空值等同于没配
+    else:
+        out["scales"] = normalize_scales(out["scales"])
+    return out
 
 
 class TemplateStore:

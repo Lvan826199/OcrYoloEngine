@@ -25,6 +25,7 @@ from ocr_yolo_engine.schemas import (
 )
 from ocr_yolo_engine.service.auth import require_api_key
 from ocr_yolo_engine.service.deps import AppContext
+from ocr_yolo_engine.templates.store import normalize_scales
 
 router = APIRouter()
 
@@ -79,6 +80,25 @@ def _parse_upload_roi(raw: str | None) -> ROI | None:
         return ROI.model_validate(data)
     except ValidationError as exc:
         raise RequestValidationError(exc.errors()) from exc
+
+
+def _parse_upload_scales(raw: str | None) -> list[float] | None:
+    """解析模板上传表单里逗号分隔的 scales;空串视为未提供,非法统一转 422。"""
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return normalize_scales([float(part) for part in raw.split(",")])
+    except ValueError as exc:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("body", "scales"),
+                    "msg": f"scales 必须是逗号分隔的正数,如 1.0 或 0.9,1.0,1.1({exc})",
+                    "input": raw,
+                }
+            ]
+        ) from exc
 
 
 @router.post(
@@ -295,11 +315,17 @@ async def upload_template(
     threshold: float | None = Form(
         default=None, ge=0.0, le=1.0, description="匹配阈值(可选;深色/低对比模板建议 0.95+)"
     ),
+    scales: str | None = Form(
+        default=None,
+        description="匹配尺度,逗号分隔(可选;不填用默认 0.8,0.9,1.0,1.1,1.2)。"
+        "模板与截图同分辨率时填 1.0,只算一档,最快",
+    ),
 ) -> dict[str, Any]:
     ctx = _ctx(request)
     manager = ctx.template_manager
     if manager is None:
         raise EngineError(ErrorCode.INTERNAL, "模板远程管理未启用(上下文未装配托管注册表)")
+    scale_list = _parse_upload_scales(scales)
     data = await file.read()
     enforce_byte_limit(data, max_bytes=ctx.settings.max_image_bytes)
     # 静态条目(在库但不在托管注册表)不可被 API 覆盖。
@@ -310,6 +336,8 @@ async def upload_template(
             details={"template": name},
         )
     params: dict[str, Any] = {"threshold": threshold} if threshold is not None else {}
+    if scale_list is not None:
+        params["scales"] = scale_list
     spec = manager.save_template(name, version, params, data)
     ctx.template_store.register(spec)
     # 资产变更,旧缓存作废(同名更新时尤其重要)。

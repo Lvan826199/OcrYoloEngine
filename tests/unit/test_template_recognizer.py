@@ -314,3 +314,46 @@ def test_corrupt_template_error_surfaces_from_parallel_matching(tmp_path):
             cv2.cvtColor(scene, cv2.COLOR_BGR2RGB),
             InferContext(conf_threshold=0.9, templates=["bad"]),
         )
+
+
+def _enlarged_button_store(tmp_path: Path, params: dict) -> tuple[TemplateStore, np.ndarray]:
+    """模板 = 真实按钮裁片放大 1.25 倍(模拟模板截自更高分辨率的设备):
+    在真实截图上只有 0.8 尺度能对上(实测得分 0.9995),原尺度对不上(最高 0.9585)。"""
+    scene = cv2.imread(str(_FIXTURES / "game_menu.png"), cv2.IMREAD_COLOR)
+    assert scene is not None
+    x, y, w, h = _CROPS["button"]
+    enlarged = cv2.resize(scene[y : y + h, x : x + w], (120, 140), interpolation=cv2.INTER_CUBIC)
+    path = tmp_path / "enlarged.png"
+    assert cv2.imwrite(str(path), enlarged)
+    spec = TemplateSpec(name="enlarged", path=str(path), version="v1", params=dict(params))
+    return TemplateStore({"enlarged": spec}), scene
+
+
+def test_template_scales_param_overrides_default_scales(tmp_path):
+    """模板 params.scales 覆盖默认五档:只算指定的尺度。"""
+    ctx = InferContext(conf_threshold=0.25, templates=["enlarged"])
+
+    def run(params: dict):
+        store, scene = _enlarged_button_store(tmp_path, params)
+        rgb = cv2.cvtColor(scene, cv2.COLOR_BGR2RGB)
+        return _as_tuples(TemplateRecognizer(store=store).infer(rgb, ctx))
+
+    default = run({"threshold": 0.97})
+    assert default and default[0][1] == (662.0, 348.0, 758.0, 460.0), "默认五档应在 0.8 尺度找回"
+    assert default[0][2] >= 0.999
+
+    # 只留命中的那一档:结果与默认完全相同,但少算四档。
+    assert run({"threshold": 0.97, "scales": [0.8]}) == default
+    assert run({"threshold": 0.97, "scales": [0.8, 1.0]}) == default
+    # 只留对不上的档:找不到——证明 scales 确实生效而非被忽略。
+    assert run({"threshold": 0.97, "scales": [1.0]}) == []
+    assert run({"threshold": 0.97, "scales": 1.0}) == []
+
+
+def test_template_scales_param_invalid_raises(tmp_path):
+    store, scene = _enlarged_button_store(tmp_path, {"scales": [0]})
+    rgb = cv2.cvtColor(scene, cv2.COLOR_BGR2RGB)
+    with pytest.raises(ValueError):
+        TemplateRecognizer(store=store).infer(
+            rgb, InferContext(conf_threshold=0.25, templates=["enlarged"])
+        )

@@ -109,3 +109,40 @@ def test_load_template_specs(tmp_path):
     specs = load_template_specs(str(p))
     assert specs["settings_icon"].path == "templates_store/settings.png"
     assert specs["settings_icon"].params == {"threshold": 0.85}
+
+
+def test_load_template_specs_normalizes_scales(tmp_path):
+    """templates.yaml 的 params.scales:加载期规范化为 float 列表。"""
+    p = tmp_path / "templates.yaml"
+    p.write_text(
+        "templates:\n"
+        "  same_res_icon:\n"
+        "    path: a.png\n"
+        "    params:\n"
+        "      threshold: 0.95\n"
+        "      scales: [1]\n"
+        "  single_number:\n"
+        "    path: b.png\n"
+        "    params:\n"
+        "      scales: 1.0\n"
+        "  default_scales:\n"
+        "    path: c.png\n",
+        encoding="utf-8",
+    )
+    specs = load_template_specs(str(p))
+    assert specs["same_res_icon"].params == {"threshold": 0.95, "scales": [1.0]}
+    assert specs["single_number"].params == {"scales": [1.0]}
+    assert "scales" not in specs["default_scales"].params
+
+
+def test_load_template_specs_rejects_bad_scales(tmp_path):
+    """scales 写错必须在加载期就报错并点名模板,而不是等到请求时才炸。"""
+    import pytest
+
+    p = tmp_path / "templates.yaml"
+    p.write_text(
+        "templates:\n  broken_icon:\n    path: a.png\n    params:\n      scales: [0, 1.0]\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="broken_icon"):
+        load_template_specs(str(p))

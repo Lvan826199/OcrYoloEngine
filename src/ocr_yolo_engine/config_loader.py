@@ -9,7 +9,7 @@ from typing import cast, get_args
 import yaml
 
 from ocr_yolo_engine.models.registry import ModelKind, ModelSpec
-from ocr_yolo_engine.templates.store import TemplateSpec
+from ocr_yolo_engine.templates.store import TemplateSpec, normalize_template_params
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +62,15 @@ def load_template_specs(path: str) -> dict[str, TemplateSpec]:
         data = yaml.safe_load(fh) or {}
     out: dict[str, TemplateSpec] = {}
     for name, cfg in (data.get("templates") or {}).items():
+        try:
+            params = normalize_template_params(cfg.get("params"))
+        except ValueError as exc:
+            # 配置写错在加载期就点名报错,不拖到请求时才炸。
+            raise ValueError(f"模板 {name} 的 params 非法:{exc}") from exc
         out[name] = TemplateSpec(
             name=name,
             path=cfg["path"],
             version=str(cfg.get("version", "unknown")),
-            params=dict(cfg.get("params") or {}),
+            params=params,
         )
     return out

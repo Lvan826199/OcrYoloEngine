@@ -121,3 +121,70 @@ def test_delete_managed_template_lifecycle(client):
 
     assert client.delete(f"/v1/templates/{TEMPLATE_NAME}").status_code == 409
     assert client.delete("/v1/templates/never_existed").status_code == 404
+
+
+def test_upload_with_scales_limits_search_and_persists():
+    """上传时指定 scales:匹配只算指定尺度;重建上下文(模拟重启)后仍生效。"""
+    managed_dir = tempfile.mkdtemp(prefix="oye_managed_scales_")
+    settings = Settings(api_keys=[], allowed_path_roots=[], managed_templates_dir=managed_dir)
+    scene = scene_b64(make_scene_with_patch(SCENE_W, SCENE_H, (30, 40, 12, 12)))
+
+    def upload(client, name: str, png: bytes, scales: str):
+        return client.post(
+            "/v1/templates",
+            files={"file": (f"{name}.png", png, "image/png")},
+            data={"name": name, "threshold": "0.99", "scales": scales},
+        )
+
+    def detections(client, name: str):
+        m = client.post("/v1/match", json={"image": {"base64": scene}, "templates": [name]})
+        assert m.status_code == 200, m.text
+        return m.json()["method_results"]["template"]["detections"]
+
+    ctx1 = build_prod_context(settings)
+    c1 = TestClient(create_app(ctx=ctx1))
+    # 12x12 黑块模板:原尺度精确命中场景里的 12x12 黑块。
+    assert upload(c1, "same_size", _png_bytes(12, 12), "1.0").status_code == 200
+    # 15x15 黑块模板:只有缩到 0.8(=12x12)才精确命中;限定只算原尺度则找不到。
+    assert upload(c1, "bigger_only_native", _png_bytes(15, 15), "1.0").status_code == 200
+    assert upload(c1, "bigger_scaled", _png_bytes(15, 15), "0.8, 1.0").status_code == 200
+
+    hit = detections(c1, "same_size")
+    assert hit and hit[0]["bbox"] == [30.0, 40.0, 42.0, 52.0]
+    assert detections(c1, "bigger_only_native") == []
+    scaled = detections(c1, "bigger_scaled")
+    assert scaled and scaled[0]["bbox"] == [30.0, 40.0, 42.0, 52.0]
+    ctx1.executor.shutdown()
+
+    ctx2 = build_prod_context(settings)
+    c2 = TestClient(create_app(ctx=ctx2))
+    assert detections(c2, "bigger_only_native") == []
+    assert detections(c2, "bigger_scaled")
+    ctx2.executor.shutdown()
+
+
+def test_upload_rejects_invalid_scales(client):
+    """scales 写错:统一校验契约 422,且模板不会被登记。"""
+    for bad in ("abc", "0", "-1", "1.0,,x", "1.0,", "11", "nan"):
+        r = client.post(
+            "/v1/templates",
+            files={"file": ("bad.png", _png_bytes(), "image/png")},
+            data={"name": "bad_scales", "scales": bad},
+        )
+        assert r.status_code == 422, (bad, r.text)
+    names = [t["name"] for t in client.get("/v1/templates").json()["templates"]]
+    assert "bad_scales" not in names
+
+
+def test_upload_blank_scales_means_default(client):
+    """scales 传空串视为未提供(与 roi 表单字段一致):照常登记,走默认尺度。"""
+    r = client.post(
+        "/v1/templates",
+        files={"file": ("blank.png", _png_bytes(), "image/png")},
+        data={"name": "blank_scales", "threshold": "0.6", "scales": "  "},
+    )
+    assert r.status_code == 200
+    scene = scene_b64(make_scene_with_patch(SCENE_W, SCENE_H, (30, 40, 12, 12)))
+    m = client.post("/v1/match", json={"image": {"base64": scene}, "templates": ["blank_scales"]})
+    assert m.status_code == 200
+    assert m.json()["method_results"]["template"]["detections"]

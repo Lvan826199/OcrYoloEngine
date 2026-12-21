@@ -22,7 +22,7 @@ import numpy as np
 import yaml
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
-from ocr_yolo_engine.templates.store import TemplateSpec
+from ocr_yolo_engine.templates.store import TemplateSpec, normalize_template_params
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -43,11 +43,15 @@ class ManagedTemplateRegistry:
             data = yaml.safe_load(fh) or {}
         out: dict[str, TemplateSpec] = {}
         for name, cfg in (data.get("templates") or {}).items():
+            try:
+                params = normalize_template_params(cfg.get("params"))
+            except ValueError as exc:  # 登记表被手工改坏:点名报错
+                raise ValueError(f"托管模板 {name} 的 params 非法:{exc}") from exc
             out[name] = TemplateSpec(
                 name=name,
                 path=cfg["path"],
                 version=str(cfg.get("version", "unknown")),
-                params=dict(cfg.get("params") or {}),
+                params=params,
             )
         return out
 
@@ -62,6 +66,12 @@ class ManagedTemplateRegistry:
                 "模板名只允许字母/数字/下划线/连字符,长度 1~64",
                 details={"template": name},
             )
+        try:
+            params = normalize_template_params(params)
+        except ValueError as exc:
+            raise EngineError(
+                ErrorCode.VALIDATION_ERROR, f"模板参数非法:{exc}", details={"template": name}
+            ) from exc
         img: np.ndarray | None = cv2.imdecode(
             np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR
         )

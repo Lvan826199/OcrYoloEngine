@@ -108,12 +108,14 @@ def main() -> int:
 
         auto = default_parallelism()
         print(f"场景 {width}x{height},默认并行度 {auto},每项 {args.rounds} 次取中位数(ms)")
-        print(f"{'场景':<26}{'改造前':>10}{'现:串行':>12}{'现:自动并行':>14}{'提速':>8}")
+        print(f"{'场景':<30}{'改造前':>10}{'现:串行':>12}{'现:自动并行':>14}{'提速':>8}")
         cases = (
             ("阈值 0.97,1 模板", {"threshold": 0.97}, ["button"]),
             ("阈值 0.97,3 模板", {"threshold": 0.97}, ["button", "icon", "title"]),
             ("未配阈值(0.5),1 模板", {}, ["button"]),
             ("未配阈值(0.5),3 模板", {}, ["button", "icon", "title"]),
+            # 改造前没有 scales 配置(恒为五档);同分辨率场景现在可只算原尺度。
+            ("阈值 0.97,1 模板,scales=[1.0]", {"threshold": 0.97, "scales": [1.0]}, ["button"]),
         )
         for label, params, names in cases:
             store = TemplateStore(
@@ -128,7 +130,7 @@ def main() -> int:
             old = _median_ms(lambda s=store, n=names: legacy_infer(s, rgb, n, 0.25), args.rounds)
             new1 = _median_ms(lambda r=serial, c=ctx: r.infer(rgb, c), args.rounds)
             newp = _median_ms(lambda r=parallel, c=ctx: r.infer(rgb, c), args.rounds)
-            print(f"{label:<26}{old:>10.1f}{new1:>12.1f}{newp:>14.1f}{old / newp:>7.1f}x")
+            print(f"{label:<30}{old:>10.1f}{new1:>12.1f}{newp:>14.1f}{old / newp:>7.1f}x")
     return 0
 
 

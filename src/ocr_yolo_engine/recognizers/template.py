@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer
-from ocr_yolo_engine.templates.store import TemplateSpec
+from ocr_yolo_engine.templates.store import TemplateSpec, normalize_scales
 
 Box = tuple[float, float, float, float, float]  # x1,y1,x2,y2,score
 
@@ -277,8 +277,15 @@ class TemplateRecognizer(Recognizer):
                 if configured is not None
                 else max(ctx.conf_threshold, MIN_FALLBACK_THRESHOLD)
             )
+            # 模板可用 params.scales 覆盖默认尺度:模板与截图同分辨率时只配 [1.0],少算四档。
+            configured_scales = spec.params.get("scales")
+            scales = (
+                self._scales
+                if configured_scales is None
+                else tuple(normalize_scales(configured_scales))
+            )
             tmpl = self._store.get_gray(name)
-            for scale in self._scales:
+            for scale in scales:
                 th, tw = int(tmpl.shape[0] * scale), int(tmpl.shape[1] * scale)
                 if th < 4 or tw < 4 or th > scene_h or tw > scene_w:
                     continue

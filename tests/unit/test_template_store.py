@@ -75,3 +75,46 @@ def test_register_and_unregister_runtime(tmp_path):
     with pytest.raises(EngineError) as exc:
         store.get_image("dyn")
     assert exc.value.code is ErrorCode.TEMPLATE_NOT_FOUND
+
+
+# ---------------------------------------------------------------------------
+# 模板 params.scales 规范化(性能优化批次 2026-12-21)
+# ---------------------------------------------------------------------------
+
+
+def test_normalize_scales_accepts_list_and_single_number():
+    from ocr_yolo_engine.templates.store import normalize_scales
+
+    assert normalize_scales([1.0]) == [1.0]
+    assert normalize_scales([0.9, 1, 1.1]) == [0.9, 1.0, 1.1]
+    assert normalize_scales(1) == [1.0]  # yaml 里写成 `scales: 1.0` 也认
+    assert normalize_scales((0.5, 2)) == [0.5, 2.0]
+    # 重复项去重但保持首次出现的顺序(顺序影响并列时的去重次序)。
+    assert normalize_scales([1.0, 0.9, 1.0]) == [1.0, 0.9]
+    assert all(isinstance(v, float) for v in normalize_scales([1, 2]))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [],
+        "1.0",
+        ["1.0"],
+        [0],
+        [-1.0],
+        [10.5],
+        [float("nan")],
+        [float("inf")],
+        [True],
+        True,
+        None,
+        [[1.0]],
+        {"a": 1},
+        [0.1 * i for i in range(1, 18)],  # 17 档,超过上限
+    ],
+)
+def test_normalize_scales_rejects_invalid(bad):
+    from ocr_yolo_engine.templates.store import normalize_scales
+
+    with pytest.raises(ValueError):
+        normalize_scales(bad)

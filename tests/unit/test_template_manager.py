@@ -81,3 +81,20 @@ def test_save_enforces_max_entries(tmp_path):
     assert exc.value.code is ErrorCode.TEMPLATE_CONFLICT
     # 更新已有条目不受数量上限影响
     reg.save_template("a", "v2", {}, _png_bytes())
+
+
+def test_save_normalizes_and_persists_scales(tmp_path):
+    """托管模板的 scales:保存时规范化,重启后原样读回。"""
+    reg = ManagedTemplateRegistry(str(tmp_path / "managed"))
+    spec = reg.save_template("icon", "v1", {"threshold": 0.95, "scales": [1]}, _png_bytes())
+    assert spec.params == {"threshold": 0.95, "scales": [1.0]}
+    reloaded = ManagedTemplateRegistry(str(tmp_path / "managed")).load()
+    assert reloaded["icon"].params == {"threshold": 0.95, "scales": [1.0]}
+
+
+def test_save_rejects_bad_scales(tmp_path):
+    reg = ManagedTemplateRegistry(str(tmp_path / "managed"))
+    with pytest.raises(EngineError) as exc:
+        reg.save_template("icon", "v1", {"scales": [0]}, _png_bytes())
+    assert exc.value.code is ErrorCode.VALIDATION_ERROR
+    assert reg.load() == {}, "校验失败不得落盘"
