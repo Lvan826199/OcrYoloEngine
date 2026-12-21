@@ -6,7 +6,7 @@ Windows 上标准输出被重定向(`> 文件`、被别的程序接管、作为�
 不改变原有的输出编码(调用方按系统代码页读输出的用法不受影响)。
 
 另外提供 `library_output_to_stderr`:标准输出只留给结果的命令,用它把识别期间底层库自己写到
-标准输出的东西改道去标准错误。
+标准输出的东西改道去标准错误;以及 `keep_output_encoding`:底层库中途把输出编码改掉时改回去。
 """
 
 from __future__ import annotations
@@ -14,9 +14,13 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
+
+# 可重入:同一个线程里嵌套使用(加载一个模型的过程中又加载另一个)不会把自己锁住
+_KEEP_ENCODING_LOCK = threading.RLock()
 
 
 def make_stdout_safe() -> None:
@@ -28,6 +32,43 @@ def make_stdout_safe() -> None:
         reconfigure(errors="backslashreplace")
     except (OSError, ValueError):
         pass
+
+
+@contextmanager
+def keep_output_encoding() -> Iterator[None]:
+    """这段时间里标准输出、标准错误的编码被改掉的话,结束时改回去。
+
+    给「导入 ultralytics」用。Windows 上它被导入时发现 `sys.stdout` 不是 UTF-8(输出接到了管道
+    或文件上),就把它改成 UTF-8——为的是它自己日志里的表情符号。不改回去的话,同一个进程的输出
+    前一半是系统编码、后一半是 UTF-8:按系统代码页读输出的一方(PowerShell 的管道与重定向、
+    用 subprocess 调命令的程序)读到的后一半是乱码。改回去之后它的日志也按原来的编码写,
+    写不出的字符照 `make_stdout_safe` 的做法转义。
+
+    同一时刻只让一个线程进来:两个模型同时第一次加载时,后进来的会把「已经被改掉、还没改回去」
+    的编码当成原来的编码记下,出去时再「改回」成它。
+    """
+    with _KEEP_ENCODING_LOCK:
+        # 两个名字可能指着同一个流(library_output_to_stderr 期间),只记一次
+        streams: list[Any] = list({id(s): s for s in (sys.stdout, sys.stderr)}.values())
+        before = [(stream, _encoding_of(stream)) for stream in streams]
+        try:
+            yield
+        finally:
+            for stream, settings in before:
+                if settings is None or _encoding_of(stream) == settings:
+                    continue
+                try:
+                    stream.reconfigure(encoding=settings[0], errors=settings[1])
+                except (OSError, ValueError, LookupError):
+                    pass
+
+
+def _encoding_of(stream: Any) -> tuple[str, str] | None:
+    """这个流现在的(编码, 写不出时的处理方式);不是能改编码的文本流就返回 None。"""
+    encoding, errors = getattr(stream, "encoding", None), getattr(stream, "errors", None)
+    if not isinstance(encoding, str) or not isinstance(errors, str):
+        return None
+    return (encoding, errors) if hasattr(stream, "reconfigure") else None
 
 
 @contextmanager

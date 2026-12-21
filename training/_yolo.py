@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from _common import label_path_for, list_images, load_data_yaml
+from _common import keep_output_encoding, label_path_for, list_images, load_data_yaml
 
 # 服务默认的置信度门槛(OYE_DEFAULT_CONF_THRESHOLD 的默认值):请求里不写 conf_threshold 时用它。
 # 评估时额外照服务的方式把图预测一遍,给出「按这个门槛调用,报出来的框有多少是对的、目标能找到
@@ -45,7 +45,8 @@ def _ultralytics() -> Any:
     # 运行前设环境变量 YOLO_AUTOINSTALL=true。
     os.environ.setdefault("YOLO_AUTOINSTALL", "false")
     try:
-        import ultralytics
+        with keep_output_encoding():  # Windows 上它一被导入就把标准输出改成 UTF-8,导入完改回去
+            import ultralytics
     except ImportError as exc:
         raise ToolError(
             "没有安装 ultralytics(YOLO 训练与推理框架)。安装:uv sync --extra dev --extra yolo"

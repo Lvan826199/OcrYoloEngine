@@ -323,6 +323,29 @@ def test_self_training_never_ends_up_with_a_worse_model(trained):
         assert "保留原来的模型" in done.stdout
 
 
+def test_output_keeps_its_encoding_after_the_framework_is_loaded(trained):
+    """Windows 上训练框架一被导入就把标准输出改成 UTF-8;评估结果是在那之后打印的,编码不能已经
+    被换掉——否则同一次运行的输出前一半是系统编码、后一半是 UTF-8。
+
+    让输出编码容不下中文(与英文 Windows 上把输出重定向到文件相同):中文应当是 \\uXXXX 转义,
+    整个输出里没有别的编码的字节。其他系统上框架不改编码,这条用例在那里只是照常通过。
+    """
+    done = subprocess.run(
+        [sys.executable, str(TRAINING / "evaluate.py")]
+        + ["--data", str(trained.data), "--weights", str(trained.best), *_CPU, "--workers", "0"],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "ascii"},
+        check=False,
+        timeout=900,
+    )
+
+    tail = done.stdout[-2000:] + done.stderr[-2000:]
+    assert done.returncode == 0, tail
+    assert "数据集".encode("unicode_escape") in done.stdout, tail
+    assert "精确率".encode("unicode_escape") in done.stdout, tail
+    assert done.stdout.isascii(), tail
+
+
 def _installed(package: str) -> bool:
     """当前环境里能不能导入这个包(另起一个进程看,不受本进程已导入内容的影响)。"""
     probe = (

@@ -8,6 +8,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from ocr_yolo_engine.console import keep_output_encoding
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.models.registry import ModelSpec
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer, rgb_to_bgr
@@ -70,7 +71,8 @@ def load_yolo_model(spec: ModelSpec) -> Any:
     # 故同时容忍 unused-ignore,使两类 mypy 环境均通过。
     try:
         prepare_package_dll_directory("torch")
-        from ultralytics import YOLO  # type: ignore[attr-defined, unused-ignore]
+        with keep_output_encoding():  # Windows 上它一被导入就把标准输出改成 UTF-8,导入完改回去
+            from ultralytics import YOLO  # type: ignore[attr-defined, unused-ignore]
     except ModuleNotFoundError as exc:
         raise EngineError(
             ErrorCode.DEPENDENCY_NOT_INSTALLED,

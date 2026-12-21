@@ -872,3 +872,51 @@ def test_cli_infer_with_real_ocr_prints_only_the_result(tmp_path):
     body = json.loads(done.stdout)  # 混进任何别的内容,这里就解析不了
     assert len(body["method_results"]["ocr"]["detections"]) >= 3
     assert "ppocr" not in done.stdout
+
+
+def test_cli_infer_error_after_loading_real_ultralytics_keeps_the_encoding(tmp_path):
+    """真实 `ocr-yolo infer` 进程 + 真实的 ultralytics:权重文件不存在的报错,是在 ultralytics 被导入
+    之后打印的。Windows 上它一被导入就把输出改成 UTF-8;报错的编码不能因此被换掉。
+
+    让输出编码容不下中文(与英文 Windows 上把输出重定向到文件相同):报错应当是 \\uXXXX 转义。
+    其他系统上 ultralytics 不改编码,这条用例在那里只是照常通过。
+    """
+    pytest.importorskip("ultralytics")
+    import os
+    import subprocess
+    import sys
+
+    from tests.fixtures.http_service import FIXTURES
+
+    root = FIXTURES.parents[1]
+    (tmp_path / "templates.yaml").write_text("templates: {}\n", encoding="utf-8")
+    (tmp_path / "models.yaml").write_text(
+        "models:\n  gone:\n    path: gone.pt\n    version: v1\n", encoding="utf-8"
+    )
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(
+            [str(root / "src"), str(root), os.environ.get("PYTHONPATH", "")]
+        ),
+        "PYTHONIOENCODING": "ascii",
+        "OYE_TEMPLATES_CONFIG_PATH": str(tmp_path / "templates.yaml"),
+        "OYE_MODELS_CONFIG_PATH": str(tmp_path / "models.yaml"),
+        "OYE_MANAGED_TEMPLATES_DIR": str(tmp_path / "managed"),
+    }
+
+    done = subprocess.run(
+        [sys.executable, "-m", "ocr_yolo_engine.cli", "infer"]
+        + [str(FIXTURES / "game_race.jpg"), "--methods", "yolo", "--model", "gone"],
+        capture_output=True,
+        env=env,
+        cwd=tmp_path,
+        timeout=900,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+
+    assert done.returncode == 1, done.stderr[-2000:]
+    assert done.stdout == b""
+    expected = "识别失败".encode("unicode_escape") + b"(MODEL_LOAD_FAILED)"
+    assert any(line.startswith(expected) for line in done.stderr.splitlines()), done.stderr[-2000:]
+    assert "识别失败".encode() not in done.stderr

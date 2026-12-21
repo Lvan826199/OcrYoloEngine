@@ -11,6 +11,8 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,6 +35,36 @@ def make_stdout_safe() -> None:
         reconfigure(errors="backslashreplace")
     except (OSError, ValueError):
         pass
+
+
+@contextmanager
+def keep_output_encoding() -> Iterator[None]:
+    """这段时间里标准输出的编码被改掉的话,结束时改回去。给「导入训练框架」用。
+
+    Windows 上输出接到管道或文件时,训练框架一被导入就把标准输出改成 UTF-8(为了它日志里的
+    表情符号)。这里的脚本在导入它之前(体检报告)、之后(指标表)都打印中文:不改回去的话,
+    同一次运行的输出前一半是系统编码、后一半是 UTF-8,按系统编码读输出的一方(PowerShell 的
+    管道与重定向、用 subprocess 调脚本的程序)读到的后一半是乱码。改回去之后框架自己的日志
+    也按原来的编码写,写不出的字符照 make_stdout_safe 的做法转义。
+    """
+    stream = sys.stdout
+    before = _encoding_of(stream)
+    try:
+        yield
+    finally:
+        if before is not None and _encoding_of(stream) != before:
+            try:
+                stream.reconfigure(encoding=before[0], errors=before[1])
+            except (OSError, ValueError, LookupError):
+                pass
+
+
+def _encoding_of(stream: object) -> tuple[str, str] | None:
+    """这个流现在的(编码, 写不出时的处理方式);不是能改编码的文本流就返回 None。"""
+    encoding, errors = getattr(stream, "encoding", None), getattr(stream, "errors", None)
+    if not isinstance(encoding, str) or not isinstance(errors, str):
+        return None
+    return (encoding, errors) if hasattr(stream, "reconfigure") else None
 
 
 class DatasetError(Exception):

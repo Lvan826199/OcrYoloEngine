@@ -128,3 +128,131 @@ def test_helper_scripts_do_not_crash(tmp_path, args):
 
     assert done.returncode == 0, done.stderr.decode(errors="replace")
     assert done.stdout.strip(), "脚本应有输出(转义后的提示)"
+
+
+# ---------------------------------------------------------------------------
+# 底层库中途改了输出编码:要改回去
+# ---------------------------------------------------------------------------
+
+# ultralytics 在 Windows 上被导入时,发现标准输出不是 UTF-8 就把它改成 UTF-8(为了它日志里的
+# 表情符号;ultralytics/utils/__init__.py::set_logging)。下面的探针和替身包做的是同一句
+# `sys.stdout.reconfigure(encoding="utf-8")`,这样在任何平台、不装 ultralytics 也能走到这条路;
+# 真实的 ultralytics 由 Windows 上的真实模型冒烟核对(tests/smoke)。
+
+
+def _escaped(text: str) -> bytes:
+    """这段中文在「写不出就转义」的输出里应有的样子。"""
+    return text.encode("unicode_escape")
+
+
+_KEEP_ENCODING_PROBE = """
+import sys
+
+from ocr_yolo_engine.console import keep_output_encoding, library_output_to_stderr, make_stdout_safe
+
+make_stdout_safe()
+print("改之前")
+with keep_output_encoding():
+    sys.stdout.reconfigure(encoding="utf-8")
+print("改之后")
+with library_output_to_stderr():  # ocr-yolo infer 识别期间:sys.stdout 这个名字指着标准错误
+    with keep_output_encoding():
+        sys.stdout.reconfigure(encoding="utf-8")
+print("出错说明", file=sys.stderr)
+"""
+
+
+def test_output_encoding_changed_by_a_library_is_put_back(tmp_path):
+    """库把输出编码改掉之后要改回去:否则同一个进程的输出前一半是系统编码、后一半是 UTF-8,
+    按系统编码读输出的一方(PowerShell 的管道、用 subprocess 调命令的程序)读到的后一半是乱码。"""
+    done = _run(["-c", _KEEP_ENCODING_PROBE], tmp_path)
+
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert done.stdout.splitlines() == [_escaped("改之前"), _escaped("改之后")]
+    assert done.stderr.splitlines() == [_escaped("出错说明")]
+
+
+_KEEP_ENCODING_TWO_THREADS_PROBE = """
+import sys
+import threading
+import time
+
+from ocr_yolo_engine.console import keep_output_encoding, make_stdout_safe
+
+make_stdout_safe()
+changed, first_done = threading.Event(), threading.Event()
+
+
+def first():  # 第一个加载模型的线程:库在它手里把编码改了
+    with keep_output_encoding():
+        sys.stdout.reconfigure(encoding="utf-8")
+        changed.set()
+        time.sleep(0.3)  # 给第二个线程留出进来的时间
+    first_done.set()
+
+
+def second():  # 另一个模型同时在加载:编码正处在「被改掉、还没改回去」的状态;它比第一个晚出去
+    changed.wait()
+    with keep_output_encoding():
+        first_done.wait(5)
+
+
+threads = [threading.Thread(target=first), threading.Thread(target=second)]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+print("两个都加载完")
+"""
+
+
+def test_two_models_loading_at_once_still_end_with_the_original_encoding(tmp_path):
+    """两个模型同时第一次加载:后进来的不能把「被改掉的编码」当成原来的编码记下来。"""
+    done = _run(["-c", _KEEP_ENCODING_TWO_THREADS_PROBE], tmp_path)
+
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert done.stdout.splitlines() == [_escaped("两个都加载完")]
+
+
+def _stand_in_ultralytics(directory: Path) -> Path:
+    """一个只做两件事的 ultralytics 替身包:导入时像 Windows 上的 ultralytics 那样改输出编码;
+    `YOLO(路径)` 像真的那样在文件不存在时抛 FileNotFoundError。"""
+    package = directory / "ultralytics"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(
+        "import sys\n\n"
+        'sys.stdout.reconfigure(encoding="utf-8")\n\n\n'
+        "def YOLO(path):\n"
+        "    raise FileNotFoundError(path)\n",
+        encoding="utf-8",
+    )
+    return directory
+
+
+def test_cli_infer_error_after_loading_the_framework_keeps_the_encoding(tmp_path):
+    """`ocr-yolo infer` 加载 YOLO 权重失败:报错是在导入 ultralytics 之后打印的,编码不能已经被换掉。
+
+    默认测试环境不装 ultralytics,而且它只在 Windows 上改编码,所以这里用替身包走真实的命令行;
+    真实的 ultralytics 见 tests/smoke 里同名意思的用例。
+    """
+    env = _env(tmp_path)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(_stand_in_ultralytics(tmp_path / "standin")), env["PYTHONPATH"]]
+    )
+    (tmp_path / "models.yaml").write_text(
+        "models:\n  gone:\n    path: gone.pt\n    version: v1\n", encoding="utf-8"
+    )
+
+    done = subprocess.run(
+        [sys.executable, "-m", "ocr_yolo_engine.cli", "infer"]
+        + [str(_FIXTURES / "golden_scene.png"), "--methods", "yolo", "--model", "gone"],
+        capture_output=True,
+        env=env,
+        cwd=tmp_path,
+        timeout=120,
+    )
+
+    assert done.returncode == 1, done.stderr.decode(errors="replace")
+    assert done.stdout == b""
+    first_line = done.stderr.splitlines()[0]
+    assert first_line.startswith(_escaped("识别失败") + b"(MODEL_LOAD_FAILED)"), done.stderr

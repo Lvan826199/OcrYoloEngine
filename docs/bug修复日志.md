@@ -345,6 +345,13 @@
 - **修法**:`tests/fixtures/training_tools.py::run_tool` 给子进程设 `PYTHONIOENCODING=utf-8`(服务命令行的既有用例就是这样做的)。这样改之后,「输出编码写不出中文时脚本不崩」这条路就没有用例走到了——原先是 Windows 流水线顺带走到的——所以补了 10 条:`training/` 下每个能直接运行的脚本在 `PYTHONIOENCODING=ascii` 下 `--help` 正常退出、中文以转义的形式写出来(8 条);体检真实跑一遍同样不崩;再加一条核对「能直接运行的脚本」清单,新加脚本时会提醒。
 - **验证**:这种环境在本机可以复现——`PYTHONIOENCODING=cp1252` 跑默认测试全集,修改前 `66 failed`(条数、用例都与 Windows 流水线上相同),修改后全部通过。变异检查:让 `make_stdout_safe` 什么都不做,新增的 10 条里 9 条失败。
 
+### Windows 上输出接到管道或文件时,同一次运行的输出前后两种编码
+
+- **现象**:Windows 上把训练脚本的输出接到管道或文件(PowerShell 的 `| Tee-Object`、`>`,或者别的程序用 `subprocess` 调脚本)时,开头的体检报告是系统编码(中文 Windows 是 GBK),训练框架加载之后的输出——它自己的日志、脚本后面打印的指标表与结论——变成了 UTF-8。按系统编码读输出的一方读到的后一半是乱码。`ocr-yolo infer` 加载 YOLO 权重失败时打到标准错误的那句报错有同样的问题。输出直接显示在终端里时没有这个问题。
+- **根因**:ultralytics 在 Windows 上被导入时,发现 `sys.stdout` 不是 UTF-8 就把它改成 UTF-8(`ultralytics/utils/__init__.py::set_logging`,为的是它日志里的表情符号)。终端里 Python 本来就按 UTF-8 写,所以只有输出被接走时才出现。`ocr-yolo infer` 识别期间 `sys.stdout` 这个名字指着标准错误(为了让标准输出只留结果),所以那里被改掉的是标准错误。这与本项目「不改变原有的输出编码」的约定(见上面「Windows 上输出被重定向时,一打印中文就崩溃」)相抵。
+- **修法**:导入 ultralytics 的三处——服务的 YOLO、YOLO-World 加载器,训练脚本的统一入口——都包在 `keep_output_encoding()` 里(`console.py`;`training/_common.py` 里有一份同样的,训练目录不引用服务代码):导入完发现编码被改了就改回去,连同「写不出就转义」的处理方式一起。服务这一份同一时刻只让一个线程进来:两个模型同时第一次加载时,后进来的会把「被改掉、还没改回去」的编码当成原来的记下,出去时再「改回」成它。改回去之后 ultralytics 自己的日志也按系统编码写,系统编码里没有的字符(英文 Windows 上是进度条用的制表符)写成转义。
+- **验证**:是排查上一条(Windows 上 66 条用例失败)时发现的。默认用例 4 条:任何平台上用同一句 `sys.stdout.reconfigure(encoding="utf-8")` 复现(真实的命令行 + 替身包;探针脚本;两个线程同时加载;训练脚本的统一入口),修复前输出是「前一半转义、后一半 UTF-8 字节」。真实模型冒烟 2 条(`test_output_keeps_its_encoding_after_the_framework_is_loaded`、`test_cli_infer_error_after_loading_real_ultralytics_keeps_the_encoding`):只有用例、没有修复的代码在 Windows 流水线上是 `2 failed, 28 passed`——指标表与「识别失败(MODEL_LOAD_FAILED)」都是 UTF-8 字节;Linux 上 ultralytics 不改编码,30 条全过。
+
 ### 核实后不成立
 
 - **MCP stdio 模式下 PaddleOCR 的日志污染协议通道**(计划第 5 项):用真实的 `ocr-yolo mcp` 进程 + 真实 PaddleOCR 实测,`OYE_OCR_WORKERS` 为 0 和 1 时标准输出上都没有协议以外的内容(MCP SDK 接管了标准输出,PaddleOCR 的日志落在 stderr)。不需要改代码;新增的两个真实模型冒烟用例与一个默认用例(`test_mcp_stdio_process.py`)把这一点守住,Linux 与 Windows 流水线都通过。
