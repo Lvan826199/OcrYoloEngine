@@ -5,9 +5,20 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
+import cv2
 import numpy as np
 
 from ocr_yolo_engine.schemas import Method
+
+
+def rgb_to_bgr(image: np.ndarray) -> np.ndarray:
+    """把管线的 RGB 图转成 OpenCV 原生的 BGR(连续内存),供按 BGR 口径吃 ndarray 的第三方库使用。
+
+    ultralytics 与 PaddleOCR 自己读文件得到的都是 BGR,对传入的 ndarray 也按 BGR 处理;
+    直接把 RGB 递过去,模型看到的就是红蓝对调的图。
+    """
+    bgr: np.ndarray = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+    return bgr
 
 
 @dataclass
@@ -45,5 +56,5 @@ class Recognizer(ABC):
 
     @abstractmethod
     def infer(self, image: np.ndarray, ctx: InferContext) -> list[RawDetection]:
-        """坐标基于输入图,偏移与归一化由上层 finalize_detections 完成。"""
+        """image 为 RGB;坐标基于输入图,偏移与归一化由上层 finalize_detections 完成。"""
         raise NotImplementedError

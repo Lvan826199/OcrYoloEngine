@@ -54,8 +54,9 @@ def gen_yolo(scene_bgr, model: str) -> list[dict]:  # type: ignore[no-untyped-de
     if model not in specs:
         sys.exit(f"模型 {model} 未在 configs/models.yaml(.example) 登记")
     registry = ModelRegistry(specs, loader_fn=load_yolo_model, cache_size=1)
+    # 识别器契约:输入为 RGB(与服务管线一致),由识别器转成模型要的 BGR。
     out = YoloRecognizer(registry=registry).infer(
-        scene_bgr, InferContext(conf_threshold=0.25, model=model)
+        cv2.cvtColor(scene_bgr, cv2.COLOR_BGR2RGB), InferContext(conf_threshold=0.25, model=model)
     )
     return [
         {
@@ -81,7 +82,8 @@ def gen_yolo_world(scene_bgr, model: str, classes: list[str]) -> list[dict]:  # 
         sys.exit(f"模型 {model} 未在 configs/models.yaml(.example) 登记")
     registry = ModelRegistry(specs, loader_fn=load_model_for_spec, cache_size=1)
     out = YoloWorldRecognizer(registry=registry).infer(
-        scene_bgr, InferContext(conf_threshold=0.25, model=model, classes=classes)
+        cv2.cvtColor(scene_bgr, cv2.COLOR_BGR2RGB),
+        InferContext(conf_threshold=0.25, model=model, classes=classes),
     )
     return [
         {

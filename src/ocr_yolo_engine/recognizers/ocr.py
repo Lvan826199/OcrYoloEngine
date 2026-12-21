@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
-from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer
+from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer, rgb_to_bgr
 from ocr_yolo_engine.runtime import prepare_package_dll_directory
 from ocr_yolo_engine.settings import Settings, get_settings
 
@@ -59,7 +59,7 @@ class OcrRecognizer(Recognizer):
 
     def infer(self, image: np.ndarray, ctx: InferContext) -> list[RawDetection]:
         engine = self._ensure_engine()
-        pages = engine.ocr(image, cls=True)
+        pages = engine.ocr(rgb_to_bgr(image), cls=True)
         out: list[RawDetection] = []
         for page in pages:
             if not page:

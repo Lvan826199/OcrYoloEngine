@@ -181,6 +181,12 @@ def _game_fixture(name: str):
     return img, expected
 
 
+def _to_rgb(bgr):
+    import cv2
+
+    return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+
+
 def test_ocr_game_race_hud_real():
     """真实 PaddleOCR 读真实游戏竞速 HUD:计时器/圈数/赛道名,坐标带容差。"""
     pytest.importorskip("paddleocr")
@@ -248,7 +254,8 @@ def test_yolo_game_race_real():
     )
     rec = YoloRecognizer(registry=registry)
     try:
-        out = rec.infer(img, InferContext(conf_threshold=0.25, model=want["model"]))
+        # 识别器契约:输入为 RGB(与管线一致),由识别器负责转成模型要的 BGR。
+        out = rec.infer(_to_rgb(img), InferContext(conf_threshold=0.25, model=want["model"]))
     except Exception as exc:  # noqa: BLE001 - 权重下载/联网失败时优雅跳过
         pytest.skip(f"无法获取 {want['model']} 权重:{exc}")
 
@@ -312,7 +319,7 @@ def test_yolo_world_game_race_real():
     rec = YoloWorldRecognizer(registry=registry)
     try:
         out = rec.infer(
-            img,
+            _to_rgb(img),
             InferContext(conf_threshold=0.25, model=want["model"], classes=want["classes"]),
         )
     except Exception as exc:  # noqa: BLE001 - 权重/CLIP 下载失败时优雅跳过
@@ -404,3 +411,104 @@ def test_yolo_world_concurrent_prompts_real():
             zebra_labels_ok = all(d.label == "zebra" for d in zebra_dets)
             assert zebra_labels_ok, "线程 B 的 label 只能来自自己的提示词"
     ctx.executor.shutdown()
+
+
+def _pipeline_ctx(recognizers, registry=None):
+    """最小真实管线上下文:只装被测的真实识别器。"""
+    from ocr_yolo_engine.concurrency.executor import InferenceExecutor
+    from ocr_yolo_engine.models.registry import ModelRegistry
+    from ocr_yolo_engine.recognizers.yolo import load_model_for_spec
+    from ocr_yolo_engine.service.deps import AppContext
+    from ocr_yolo_engine.settings import Settings
+    from tests.conftest import build_template_store
+
+    return AppContext(
+        settings=Settings(api_keys=[], allowed_path_roots=[]),
+        registry=registry or ModelRegistry({}, loader_fn=load_model_for_spec, cache_size=1),
+        template_store=build_template_store(),
+        executor=InferenceExecutor(max_workers=2, max_queue=8, timeout_s=120),
+        recognizers=recognizers,
+    )
+
+
+def _race_fixture_request(**kwargs):
+    """真实游戏截图的原始文件字节 → base64 请求(与线上调用方的用法一致)。"""
+    import base64
+    from pathlib import Path
+
+    from ocr_yolo_engine.schemas import ImageInput, RecognizeRequest
+
+    path = Path(__file__).resolve().parent.parent / "fixtures" / "game_race.jpg"
+    b64 = base64.b64encode(path.read_bytes()).decode()
+    return path, RecognizeRequest(image=ImageInput(base64=b64), **kwargs)
+
+
+def test_yolo_pipeline_matches_native_file_prediction():
+    """通道顺序守护:同一张真实截图,服务管线的 YOLO 检出必须与 ultralytics 自己读文件
+    推理的结果逐个一致。
+
+    ultralytics 对 ndarray 输入按 BGR 处理;管线内部是 RGB,若识别器不转回 BGR,
+    模型看到的是红蓝对调的图——实测本图会从 4 个检出掉到 1 个、框偏移 20 多像素。
+    """
+    pytest.importorskip("ultralytics")
+
+    from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
+    from ocr_yolo_engine.pipeline_runner import run_recognition
+    from ocr_yolo_engine.recognizers.yolo import YoloRecognizer, load_yolo_model
+
+    registry = ModelRegistry(
+        {"yolov8n": ModelSpec(name="yolov8n", path="yolov8n.pt", version="v8n", classes={})},
+        loader_fn=load_yolo_model,
+        cache_size=1,
+    )
+    ctx = _pipeline_ctx({"yolo": YoloRecognizer(registry=registry)}, registry)
+    path, req = _race_fixture_request(methods=["yolo"], model="yolov8n", conf_threshold=0.25)
+    try:
+        got = run_recognition(ctx, req).method_results["yolo"].detections
+        native = registry.get("yolov8n").predict(str(path), conf=0.25, verbose=False)[0]
+    except Exception as exc:  # noqa: BLE001 - 权重下载/联网失败时优雅跳过
+        ctx.executor.shutdown()
+        pytest.skip(f"无法获取 yolov8n 权重:{exc}")
+    ctx.executor.shutdown()
+
+    boxes = native.boxes.cpu().numpy()
+    want = sorted(
+        zip(boxes.cls.tolist(), boxes.conf.tolist(), boxes.xyxy.tolist(), strict=True),
+        key=lambda item: -item[1],
+    )
+    got = sorted(got, key=lambda d: -d.confidence)
+    assert len(want) >= 2, "对照前提:原生推理在这张图上应有多个检出"
+    assert len(got) == len(want)
+    for det, (cls_idx, conf, xyxy) in zip(got, want, strict=True):
+        assert det.label == str(int(cls_idx))
+        assert abs(det.confidence - conf) < 1e-4
+        assert all(abs(a - b) < 0.5 for a, b in zip(det.bbox, xyxy, strict=True))
+
+
+def test_ocr_pipeline_matches_native_file_prediction():
+    """通道顺序守护:服务管线的 OCR 结果必须与 PaddleOCR 自己读文件识别的结果逐条一致
+    (文字、置信度、框)。PaddleOCR 读文件得到的是 BGR,管线必须把同样的 BGR 递给它。"""
+    pytest.importorskip("paddleocr")
+
+    from ocr_yolo_engine.pipeline_runner import run_recognition
+    from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
+
+    rec = OcrRecognizer()
+    ctx = _pipeline_ctx({"ocr": rec})
+    path, req = _race_fixture_request(methods=["ocr"], conf_threshold=0.5)
+    try:
+        got = run_recognition(ctx, req).method_results["ocr"].detections
+        native = rec._ensure_engine().ocr(str(path), cls=True)[0] or []
+    except Exception as exc:  # noqa: BLE001 - 模型下载/联网失败时优雅跳过
+        ctx.executor.shutdown()
+        pytest.skip(f"无法获取 PaddleOCR 模型:{exc}")
+    ctx.executor.shutdown()
+
+    want = [(text, conf, box) for box, (text, conf) in native if conf >= 0.5]
+    assert len(want) >= 3, "对照前提:原生识别在这张图上应读出多段文字"
+    assert [d.text for d in got] == [text for text, _, _ in want]
+    for det, (_, conf, box) in zip(got, want, strict=True):
+        assert abs(det.confidence - conf) < 1e-4
+        xs, ys = [p[0] for p in box], [p[1] for p in box]
+        native_bbox = [min(xs), min(ys), max(xs), max(ys)]
+        assert all(abs(a - b) < 0.5 for a, b in zip(det.bbox, native_bbox, strict=True))

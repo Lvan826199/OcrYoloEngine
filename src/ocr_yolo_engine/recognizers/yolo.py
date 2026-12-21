@@ -8,13 +8,22 @@ import numpy as np
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.models.registry import ModelSpec
-from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer
+from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer, rgb_to_bgr
 from ocr_yolo_engine.runtime import prepare_package_dll_directory
 
 
 class _RegistryLike(Protocol):
     def get(self, name: str) -> Any: ...
     def spec(self, name: str) -> ModelSpec: ...
+
+
+def boxes_to_numpy(boxes: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """ultralytics Boxes → (xyxy, conf, cls) 三个 numpy 数组。
+
+    先 .cpu() 再取数:GPU 推理时结果张量在显存里,直接 np.asarray 会抛 TypeError。
+    """
+    host = boxes.cpu().numpy()
+    return np.asarray(host.xyxy), np.asarray(host.conf), np.asarray(host.cls)
 
 
 class YoloRecognizer(Recognizer):
@@ -28,13 +37,10 @@ class YoloRecognizer(Recognizer):
             raise EngineError(ErrorCode.MODEL_NOT_FOUND, "yolo 推理缺少 model 参数")
         model = self._registry.get(ctx.model)
         classes = self._registry.spec(ctx.model).classes
-        results = model.predict(image, conf=ctx.conf_threshold, verbose=False)
+        results = model.predict(rgb_to_bgr(image), conf=ctx.conf_threshold, verbose=False)
         out: list[RawDetection] = []
         for res in results:
-            boxes = res.boxes
-            xyxy = np.asarray(boxes.xyxy)
-            conf = np.asarray(boxes.conf)
-            cls = np.asarray(boxes.cls)
+            xyxy, conf, cls = boxes_to_numpy(res.boxes)
             for i in range(len(xyxy)):
                 cls_idx = int(cls[i])
                 label = classes.get(cls_idx, str(cls_idx))

@@ -8,7 +8,8 @@ import numpy as np
 
 from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.models.registry import ModelSpec
-from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer
+from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer, rgb_to_bgr
+from ocr_yolo_engine.recognizers.yolo import boxes_to_numpy
 from ocr_yolo_engine.runtime import prepare_package_dll_directory
 
 # 已生效提示词 memo 挂在模型实例的这个属性上:registry.reload() 换实例后自然失效。
@@ -51,13 +52,10 @@ class YoloWorldRecognizer(Recognizer):
         if getattr(model, _APPLIED_ATTR, None) != tuple(prompts):
             model.set_classes(prompts)
             setattr(model, _APPLIED_ATTR, tuple(prompts))
-        results = model.predict(image, conf=ctx.conf_threshold, verbose=False)
+        results = model.predict(rgb_to_bgr(image), conf=ctx.conf_threshold, verbose=False)
         out: list[RawDetection] = []
         for res in results:
-            boxes = res.boxes
-            xyxy = np.asarray(boxes.xyxy)
-            conf = np.asarray(boxes.conf)
-            cls = np.asarray(boxes.cls)
+            xyxy, conf, cls = boxes_to_numpy(res.boxes)
             for i in range(len(xyxy)):
                 cls_idx = int(cls[i])
                 label = prompts[cls_idx] if 0 <= cls_idx < len(prompts) else str(cls_idx)
