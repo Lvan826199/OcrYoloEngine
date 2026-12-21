@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -108,6 +109,12 @@ def parse_label_rows(text: str, class_count: int) -> tuple[list[LabelRow], list[
             values = [float(part) for part in parts]
         except ValueError:
             errors.append(f"第 {number} 行:有不是数字的内容({line.strip()[:40]!r})")
+            continue
+        if not all(math.isfinite(value) for value in values):
+            # float() 认 nan / inf(1e400 这样大得装不下的数也成了 inf)。放过去的话:坐标是 nan 时
+            # 下面的大小比较全都不成立,这一行会被当成正常的目标;类别索引是 nan / inf 时,
+            # 转整数会抛异常
+            errors.append(f"第 {number} 行:nan、inf 不能当数字用({line.strip()[:40]!r})")
             continue
         if len(values) == 5:
             shapes.add("box")

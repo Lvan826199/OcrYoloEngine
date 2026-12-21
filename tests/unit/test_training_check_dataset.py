@@ -91,6 +91,14 @@ def test_clean_dataset_has_nothing_to_report(tmp_path):
         ("0.5 0.5 0.5 0.2 0.2", "类别索引应该是不小于 0 的整数"),
         # 负得再少也不行:新版训练框架遇到负的宽高会把整张图丢掉
         ("0 0.5 0.5 -0.004 0.2", "框的宽或高是负数"),
+        # nan / inf 也能被当成「数字」读进来:坐标是 nan 时,大小比较全都不成立,以前被当成正常
+        # 的目标;类别索引是 nan / inf 时,以前体检直接崩溃
+        ("0 nan 0.5 0.2 0.2", "nan、inf 不能当数字用"),
+        ("0 0.5 0.5 0.2 nan", "nan、inf 不能当数字用"),
+        ("0 0.5 inf 0.2 0.2", "nan、inf 不能当数字用"),
+        ("nan 0.5 0.5 0.2 0.2", "nan、inf 不能当数字用"),
+        ("inf 0.5 0.5 0.2 0.2", "nan、inf 不能当数字用"),
+        ("1e400 0.5 0.5 0.2 0.2", "nan、inf 不能当数字用"),
     ],
 )
 def test_bad_label_row_is_an_error_that_names_the_file_and_line(tmp_path, row, expected):
