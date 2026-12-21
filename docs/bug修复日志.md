@@ -154,6 +154,19 @@
 - **修法**:`decode_image_bytes` 默认只解码核对得了的五种格式(PNG / JPEG / BMP / GIF / WebP),其他格式返回 `400 INVALID_IMAGE`「不支持的图片格式」,`details.accepted_formats` 列出接受的格式。新配置 `OYE_ALLOW_UNCHECKED_IMAGE_FORMATS`(默认 `false`)可以放开;放开之后由 OpenCV 自己的像素上限兜底——`ocr-yolo serve` / `mcp` 在加载 OpenCV 之前把 `OPENCV_IO_MAX_IMAGE_PIXELS` 设成与 `OYE_MAX_IMAGE_PIXELS` 相同(已经设了的不覆盖)。**这是行为变更**:此前 TIFF 等格式能识别。取舍见 ADR 0014。
 - **验证**:`test_formats_that_cannot_be_checked_are_not_decoded_by_default`、契约测试 `test_formats_that_cannot_be_checked_return_400_by_default` 与 `test_unchecked_formats_can_be_allowed_and_the_decoder_limit_is_reported_as_413`;真实服务进程 `test_serve_caps_the_decoder_for_formats_it_is_told_to_accept`、真实 MCP 进程 `test_mcp_process_caps_the_decoder_like_the_http_service`;`test_other_formats_cannot_hide_behind_an_accepted_signature`(其他格式换上这五种格式的签名,OpenCV 也解不出来)。
 
+### 内存用例在 Linux 与 Windows 上量得不准(只涉及测试,被测代码没有改动)
+
+- **现象**:输入加固的用例本机(macOS)全绿,推到 CI 后 Linux 失败 2 个、Windows 失败 3 个:
+  1. Windows 上「随机改坏 8400 个样本,内存不能被顶上去」失败——进程峰值内存涨了 126 MB(上限 64 MB),而最严重的单个样本只涨了 3 MB,像是每个样本都漏一点。
+  2. Linux 上两个对照用例(不加检查直接交给解码器,内存应当被顶上去)失败——声明 300 MB 的 PNG 只量出 200 MB,瓦片 8000×8000 的 TIFF 只量出 144 MB,没到用例要求的 200 MB。
+  3. Windows 上两个「加载 OpenCV 之前设解码上限」的用例失败——`UnicodeEncodeError`。
+- **根因**:
+  1. 漏内存的是**量内存的代码自己**。Windows 上读进程内存计数要用 ctypes,原先每次调用都新建一个结构体类;ctypes 把每个结构体类的指针类型永久留在缓存里,每个样本量两次,8400 个样本就是 16800 个留在内存里的类。本机用同样的写法循环 16800 次复现:内存 11 → 106 MB,ctypes 的指针类型缓存 3 → 16803 项。用临时的诊断流水线在 Windows 机器上跑同一串样本、但只在每个变体结束时量一次:**解码本身是平的,50.6 → 53.1 MB**。
+  2. 进程的峰值内存只涨不落。Linux 上进程启动、导入各个库时有一个短暂的高点,比稳定之后高出约 100 MB;之后的大块分配要先「填平」这 100 MB 才看得出来,于是少量了 100 MB。同样的问题也让 Linux 上「内存不能被顶上去」的用例迟钝了 100 MB。
+  3. 用例在子进程里打印中文,子进程的标准输出按系统默认编码(cp1252)写不出来。
+- **修法**:都在 `tests/` 里。①读 Windows 内存计数的函数整个进程只建一次(`decode_runner._windows_memory_reader`)。②Linux 上开始解码之前把峰值清零重新算起(往 `/proc/self/clear_refs` 写 `5`;个别沙箱不让写时退回旧口径),对照用例的判据改为「不加检查时的涨幅超过带检查时允许的上限」。③子进程只打印 ASCII。
+- **验证**:三个平台上对照样本的涨幅现在一致——PNG:macOS 300 MB、Linux 300 MB、Windows 299 MB;TIFF:244 / 244 / 243 MB。带检查的入口解码 8400 个改坏的样本,进程内存在 Linux 上 107.2 → 108.0 MB,Windows 上 50.6 → 53.1 MB。同一次诊断里顺带看到:不加检查直接交给解码器,Windows 上 WebP 一类的样本让进程**提交**(预留但没有真正写入)的内存峰值到过 4509 MB,带检查时最高 143 MB。修正后 CI:Linux 540 passed、Windows 536 passed。
+
 ### 核实后不成立
 
 - **MCP stdio 模式下 PaddleOCR 的日志污染协议通道**(计划第 5 项):用真实的 `ocr-yolo mcp` 进程 + 真实 PaddleOCR 实测,`OYE_OCR_WORKERS` 为 0 和 1 时标准输出上都没有协议以外的内容(MCP SDK 接管了标准输出,PaddleOCR 的日志落在 stderr)。不需要改代码;新增的两个真实模型冒烟用例与一个默认用例(`test_mcp_stdio_process.py`)把这一点守住,Linux 与 Windows 流水线都通过。
