@@ -403,6 +403,13 @@
 - **修法**:还没有任何工作进程就绪过时,一次只拉起一个(`ProcessIsolatedRecognizer._start_worker`);第一个就绪说明文件已经在了,之后的照常同时启动。第一个没起来不影响下一个接着试。代价是冷启动时第二个工作进程要等第一个就绪后才开始加载(模型已经在本地时,多等几秒)。
 - **验证**:默认用例 3 条(`test_isolated_recognizer.py`,真实的工作进程;识别器工厂照 PaddleOCR 的做法写文件——固定名字的临时文件、写完再挪):两个请求同时到都成功;三个工作进程里只有第一个单独加载,后两个的加载时间重叠;第一个启动失败后下一次照常。修复前前两条是红的,报错与真实 PaddleOCR 上的一样(`工作进程启动失败:FileNotFoundError`)。真实模型冒烟 1 条(`test_two_ocr_workers_starting_cold_together_real`:真实服务进程、真实下载,家目录指到空目录):本机替代环境里换回修复前的代码是红的(两个请求的状态码 `[500, 200]`),修复后通过;直接调识别器量到的是修复前一个成功、一个 `INTERNAL`,修复后两个都成功(37.8 秒、42.6 秒),两个工作进程都在。
 
+### 文字识别的模型加载不了:只回一个含糊的 500
+
+- **现象**:第一次用文字识别要联网下载模型。下载不下来(离线、网络不通)、模型目录写不了时,请求得到 `500 INTERNAL`「服务内部错误,请凭 request_id 查服务日志」;开了工作进程时是 `500 INTERNAL`「ocr 工作进程启动失败:NotADirectoryError …」。调用方看不出是模型没到位,更不知道该怎么办。
+- **根因**:构造 PaddleOCR 引擎时抛的异常没有人接,落到了统一的兜底。目标检测的权重读不出来早先已经改成 `MODEL_LOAD_FAILED`,文字识别这边没有照做。
+- **修法**:`OcrRecognizer._ensure_engine` 把构造引擎时的异常统一答复成 `MODEL_LOAD_FAILED`,`details` 是 `{"method": "ocr", "reason": 一句话原因}`,消息说明模型下到哪、离线环境怎么办;原始异常挂在 `__cause__` 上,服务照旧把完整的调用栈记一次日志。失败不记下来,原因消除之后下一次请求照常加载。工作进程里出的同一个错原样传回服务进程,两种模式的答复相同。「一句话原因」提成公共函数 `errors.brief_reason`,读 YOLO 权重的地方同用。
+- **验证**:默认用例 3 条(`test_ocr_engine_options.py`;默认环境没有 paddleocr,用替身顶替第三方的引擎类,它失败时抛的是真实 PaddleOCR 2.10 下载失败的原话):识别器层的错误码与原因、原因消除后重新加载、经 HTTP 的答复与日志里的调用栈。真实模型冒烟 2 条(`test_ocr_models_that_cannot_be_loaded_real`,服务进程内 / 工作进程各一条;真实服务进程,家目录下的 `.paddleocr` 是个文件,PaddleOCR 连模型目录都建不出来):答复是 `MODEL_LOAD_FAILED`;把文件拿掉、把模型拷到位之后不重启,下一个请求识别成功。本机替代环境里换回修改前的代码两条都是红的(答复分别是上面「现象」里的两句)。
+
 ### 核实后不成立
 
 - **MCP stdio 模式下 PaddleOCR 的日志污染协议通道**(计划第 5 项):用真实的 `ocr-yolo mcp` 进程 + 真实 PaddleOCR 实测,`OYE_OCR_WORKERS` 为 0 和 1 时标准输出上都没有协议以外的内容(MCP SDK 接管了标准输出,PaddleOCR 的日志落在 stderr)。不需要改代码;新增的两个真实模型冒烟用例与一个默认用例(`test_mcp_stdio_process.py`)把这一点守住,Linux 与 Windows 流水线都通过。

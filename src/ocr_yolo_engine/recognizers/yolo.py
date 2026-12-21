@@ -9,13 +9,10 @@ from typing import Any, Protocol
 import numpy as np
 
 from ocr_yolo_engine.console import keep_output_encoding
-from ocr_yolo_engine.errors import EngineError, ErrorCode
+from ocr_yolo_engine.errors import EngineError, ErrorCode, brief_reason
 from ocr_yolo_engine.models.registry import ModelSpec
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer, rgb_to_bgr
 from ocr_yolo_engine.runtime import prepare_package_dll_directory
-
-# 答复里「原因」一栏的长度上限:训练框架的报错可能很长,后面还跟着一串建议
-_REASON_LIMIT = 300
 
 
 class _RegistryLike(Protocol):
@@ -101,8 +98,6 @@ def read_weights(build: Callable[[str], Any], spec: ModelSpec) -> Any:
     except EngineError:
         raise  # 已经有明确说法的(如缺依赖),原样往上传
     except Exception as exc:  # noqa: BLE001 - 见上:异常类型取决于框架及其版本
-        lines = str(exc).strip().splitlines()
-        reason = f"{type(exc).__name__}: {lines[0].strip() if lines else ''}".rstrip(": ")
         # 「://」开头的是网址(框架会自己去下载),谈不上本机有没有这个文件
         if "://" not in spec.path and not os.path.exists(spec.path):
             message = f"模型 {spec.name} 的权重文件不存在:{spec.path}"
@@ -113,7 +108,7 @@ def read_weights(build: Callable[[str], Any], spec: ModelSpec) -> Any:
         raise EngineError(
             ErrorCode.MODEL_LOAD_FAILED,
             message,
-            details={"model": spec.name, "path": spec.path, "reason": reason[:_REASON_LIMIT]},
+            details={"model": spec.name, "path": spec.path, "reason": brief_reason(exc)},
         ) from exc
 
 

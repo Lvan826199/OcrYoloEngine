@@ -10,46 +10,20 @@ AttributeError;Windows 的 paddlepaddle 3.3.1 到推理时才报 OneDNN 错误�
 from __future__ import annotations
 
 import logging
-import sys
-import types
-from typing import Any
 
 import numpy as np
 import pytest
 
+from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
 from ocr_yolo_engine.settings import Settings
-
-
-class _PaddleOcrStandIn:
-    """记录每次构造的参数与每次推理收到的图;可模拟线程数配置在构造时或推理时不可用。"""
-
-    built: list[dict[str, Any]] = []
-    seen: list[np.ndarray] = []
-    fail_at: str | None = None
-
-    def __init__(self, **kwargs: Any) -> None:
-        type(self).built.append(kwargs)
-        self._tuned = bool(kwargs.get("enable_mkldnn"))
-        if self._tuned and type(self).fail_at == "build":
-            raise AttributeError("'AnalysisConfig' object has no attribute 'set_mkldnn'")
-
-    def ocr(self, image: np.ndarray, cls: bool = True) -> list[list[Any]]:
-        type(self).seen.append(image)
-        if self._tuned and type(self).fail_at == "infer":
-            raise RuntimeError("OneDNN: Filter must be defined")
-        return [[]]
+from tests.fixtures import standin_paddleocr
+from tests.fixtures.standin_paddleocr import DOWNLOAD_FAILURE, PaddleOcrStandIn
 
 
 @pytest.fixture
-def paddleocr_stand_in(monkeypatch: pytest.MonkeyPatch) -> type[_PaddleOcrStandIn]:
-    _PaddleOcrStandIn.built = []
-    _PaddleOcrStandIn.seen = []
-    _PaddleOcrStandIn.fail_at = None
-    module = types.ModuleType("paddleocr")
-    module.PaddleOCR = _PaddleOcrStandIn  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "paddleocr", module)
-    return _PaddleOcrStandIn
+def paddleocr_stand_in(monkeypatch: pytest.MonkeyPatch) -> type[PaddleOcrStandIn]:
+    return standin_paddleocr.install(monkeypatch)
 
 
 _DEFAULT_OPTIONS = {"use_angle_cls": True, "lang": "ch", "use_gpu": False, "show_log": False}
@@ -125,3 +99,56 @@ def test_paddleocr_debug_output_is_always_off(paddleocr_stand_in, cpu_threads, f
     assert [options.get("show_log") for options in paddleocr_stand_in.built] == [False] * len(
         paddleocr_stand_in.built
     )
+
+
+# ---------------------------------------------------------------------------
+# 引擎建不起来(模型下载不下来等):明确答复,而不是含糊的「服务内部错误」
+# ---------------------------------------------------------------------------
+
+
+def test_an_engine_that_cannot_be_loaded_is_reported_with_the_reason(paddleocr_stand_in):
+    """第一次用文字识别要联网下载模型;离线、网络不通时引擎建不起来。以前这种情况落到统一的
+    500「服务内部错误,请凭 request_id 查服务日志」,调用方看不出是模型没下载下来。
+    真实 PaddleOCR 上的兜底见 tests/smoke/ 的 test_ocr_models_that_cannot_be_loaded_real。"""
+    paddleocr_stand_in.fail_at = "load"
+    recognizer = OcrRecognizer(settings=Settings(device="cpu"))
+
+    with pytest.raises(EngineError) as caught:
+        recognizer.warm_up()
+
+    error = caught.value
+    assert error.code is ErrorCode.MODEL_LOAD_FAILED
+    assert "文字识别" in error.message and ".paddleocr" in error.message
+    assert error.details == {"method": "ocr", "reason": f"RuntimeError: {DOWNLOAD_FAILURE}"}
+    assert isinstance(error.__cause__, RuntimeError)  # 原始异常留着,服务据此把调用栈记进日志
+
+
+def test_loading_is_tried_again_once_the_cause_is_gone(paddleocr_stand_in):
+    """加载失败不会被记住:网络通了、文件放好了,下一次请求照常加载,不用重启。"""
+    paddleocr_stand_in.fail_at = "load"
+    recognizer = OcrRecognizer(settings=Settings(device="cpu"))
+    with pytest.raises(EngineError):
+        recognizer.warm_up()
+
+    paddleocr_stand_in.fail_at = None
+    recognizer.warm_up()
+
+    assert paddleocr_stand_in.built == [_DEFAULT_OPTIONS, _DEFAULT_OPTIONS]
+
+
+def test_ocr_request_answers_model_load_failed_and_logs_the_traceback_once(
+    client, paddleocr_stand_in, scene_with_target_b64, caplog
+):
+    """经 HTTP:答复里是错误码和一句原因;完整的调用栈(连同原始异常)在服务日志里记一次。"""
+    paddleocr_stand_in.fail_at = "load"
+
+    with caplog.at_level(logging.ERROR, logger="ocr_yolo_engine"):
+        response = client.post("/v1/ocr", json={"base64": scene_with_target_b64})
+
+    body = response.json()
+    assert response.status_code == 500, body
+    assert body["error_code"] == "MODEL_LOAD_FAILED"
+    assert body["details"] == {"method": "ocr", "reason": f"RuntimeError: {DOWNLOAD_FAILURE}"}
+    logged = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert len(logged) == 1 and logged[0].exc_info is not None
+    assert DOWNLOAD_FAILURE in str(logged[0].exc_info[1].__cause__)

@@ -73,3 +73,14 @@ class ConfigError(ValueError):
     def __init__(self, message: str, path: str) -> None:
         super().__init__(message)
         self.path = path
+
+
+def brief_reason(exc: BaseException, limit: int = 300) -> str:
+    """异常的一句话原因:类型名 + 消息的第一行,最长 limit 个字符。
+
+    放进答复的 `details.reason`:第三方库的报错可能很长、后面还跟着一串建议,答复里只留第一行;
+    完整的调用栈由服务记进日志。
+    """
+    lines = str(exc).strip().splitlines()
+    first = lines[0].strip() if lines else ""
+    return f"{type(exc).__name__}: {first}".rstrip(": ")[:limit]

@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from ocr_yolo_engine.errors import EngineError, ErrorCode
+from ocr_yolo_engine.errors import EngineError, ErrorCode, brief_reason
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer, rgb_to_bgr
 from ocr_yolo_engine.runtime import preload_package_if_available, prepare_package_dll_directory
 from ocr_yolo_engine.settings import Device, Settings, get_settings
@@ -23,6 +23,17 @@ def _dependency_error() -> EngineError:
         ErrorCode.DEPENDENCY_NOT_INSTALLED,
         "OCR 依赖未安装,请先运行 uv sync --extra ocr",
         details={"method": "ocr", "package": "paddleocr", "install": "uv sync --extra ocr"},
+    )
+
+
+def _load_error(exc: Exception) -> EngineError:
+    """引擎建不起来。最常见的原因是第一次用时模型没能下载下来(离线、网络不通),所以把这件事说在前面。"""
+    return EngineError(
+        ErrorCode.MODEL_LOAD_FAILED,
+        "文字识别(OCR)的模型加载失败。第一次使用要联网下载模型"
+        "(约 17 MB,存在用户目录的 .paddleocr 下);"
+        "不能联网的机器,先在能联网的机器上识别一次,再把这个目录拷过来",
+        details={"method": "ocr", "reason": brief_reason(exc)},
     )
 
 
@@ -104,8 +115,12 @@ class OcrRecognizer(Recognizer):
                     from paddleocr import PaddleOCR  # 懒加载,避免顶层导入 paddle
                 except ModuleNotFoundError as exc:
                     raise _dependency_error() from exc
-
-                self._engine = self._build_engine(PaddleOCR)
+                try:
+                    self._engine = self._build_engine(PaddleOCR)
+                except Exception as exc:  # noqa: BLE001 - 下载失败、目录写不了、模型文件损坏:
+                    # 抛什么取决于 PaddleOCR 及其版本,这里不逐个认。不这样做的话都落到统一的
+                    # 500「服务内部错误」。失败不记下来:原因消除之后,下一次请求照常加载。
+                    raise _load_error(exc) from exc
         return self._engine
 
     def _build_engine(self, paddle_ocr: Any) -> Any:

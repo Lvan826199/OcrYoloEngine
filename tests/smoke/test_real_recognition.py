@@ -708,6 +708,61 @@ def test_two_ocr_workers_starting_cold_together_real(tmp_path):
     assert (home / ".paddleocr").is_dir(), "对照前提:模型确实是这次下载到空的家目录里的"
 
 
+@pytest.mark.parametrize("ocr_workers", ["0", "1"])
+def test_ocr_models_that_cannot_be_loaded_real(tmp_path, ocr_workers):
+    """真实 PaddleOCR 的模型加载不了时,答复是 MODEL_LOAD_FAILED 加一句原因,不是含糊的
+    「服务内部错误」;文字识别在服务进程内(0)和在工作进程里(1)都一样。原因消除之后不用重启。
+
+    最常见的原因是离线环境下模型下载不下来;这里用一个不用断网就能稳定复现的办法——家目录下的
+    `.paddleocr` 是个文件,PaddleOCR 连模型目录都建不出来。
+    """
+    pytest.importorskip("paddleocr")
+    import base64
+    import shutil
+    from pathlib import Path
+
+    from tests.fixtures.http_service import FIXTURES, ServiceProcess
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".paddleocr").write_text("not a directory", encoding="utf-8")
+    service = ServiceProcess(
+        tmp_path,
+        {
+            "HOME": str(home),
+            "USERPROFILE": str(home),  # Windows 上「家目录」看的是它
+            "OYE_OCR_WORKERS": ocr_workers,
+            "OYE_REQUEST_TIMEOUT_S": "900",
+        },
+    )
+    image = base64.b64encode((FIXTURES / "game_race.jpg").read_bytes()).decode()
+    try:
+        service.wait_ready()
+        status, body = service.request("POST", "/v1/ocr", {"base64": image})
+
+        assert status == 500 and body["error_code"] == "MODEL_LOAD_FAILED", body
+        assert "文字识别" in body["message"]
+        assert body["details"]["method"] == "ocr" and body["details"]["reason"], body
+
+        # 原因消除:把挡路的文件拿掉。本机已经下载过模型的话拷过来(离线环境的做法),没有就让它自己下。
+        (home / ".paddleocr").unlink()
+        downloaded = Path.home() / ".paddleocr"
+        copied = downloaded.is_dir()
+        if copied:
+            shutil.copytree(downloaded, home / ".paddleocr")
+        attempts_before = service.log_text().count("download https")
+        status, body = service.request("POST", "/v1/ocr", {"base64": image}, timeout=900)
+        if status != 200 and "Download" in str(body):
+            pytest.skip(f"无法获取 PaddleOCR 模型:{str(body)[:300]}")
+
+        assert status == 200, body
+        assert len(body["method_results"]["ocr"]["detections"]) >= 3
+        if copied:  # 模型目录是拷过来的:这一次不该再去下载
+            assert service.log_text().count("download https") == attempts_before
+    finally:
+        service.stop()
+
+
 # 在全新的进程里跑 OCR 工作进程的识别器工厂(与真实的工作进程一样,不带别的进程已加载的库),
 # 把结论以一行 JSON 打到标准输出(json.dumps 默认转义非 ASCII,不受输出编码影响)。
 _OCR_FACTORY_PROBE = """
