@@ -6,6 +6,124 @@
 
 ---
 
+## 2026-12-21 性能优化批次（v0.3.0 之后，未发布）
+
+> 配套计划:`plan/2026-12-21-性能优化批次.md`,取舍见 `docs/设计与决策.md` ADR 0011 / 0012。
+> 本批次以实测驱动:先量出热点再改,每一项都有前后数字。除「输入通道」「GPU 取数」两条是缺陷外,
+> 其余是性能问题;默认结果口径不变(模板匹配的输出与改造前逐位相同,有对照测试守护)。
+>
+> 实测环境:Intel i7-8700B(6 核 12 线程)、macOS、opencv 4.13(带 IPP)。场景为真实游戏截图
+> `tests/fixtures/game_menu.png` 等比放大,模板从场景上现裁。复现:`scripts/bench_template.py`
+> (内置改造前的算法作对照)、`scripts/bench_http.py`(真实 uvicorn + 真实 HTTP 客户端)。
+> 并行相关的数字各轮之间有约 ±15% 的波动(受机器负载与温度影响),下表取同一轮的结果。
+
+### 模板匹配只用一个核:尺度、模板全串行
+
+- **现象**:1080p 截图匹配单个模板要 217 ms,3 个模板 684 ms;匹配期间只有一个 CPU 核在忙,其余闲置。
+- **根因**:`TemplateRecognizer.infer` 对「模板 × 5 个尺度」两层循环串行调用 `cv2.matchTemplate`。该函数内部是单线程的(实测墙钟时间 = CPU 时间),但执行期间会释放 GIL——5 个尺度丢进 5 个线程,197 ms 降到 66 ms。
+- **修法**:把每个(模板, 尺度)拆成一个任务,交给模块级匹配线程池并行;调用线程自己也参与消化任务,线程池被其他请求占满时不空等,最差退回串行。并行度默认取 `min(8, CPU 核数)`,新增 `OYE_TEMPLATE_WORKERS`(`0` 自动 / `1` 关闭并行)。小于 256×256 的图不并行(调度开销不划算);大图按内存预算自动降并行度;帮手线程占用**全局**内存额度(768 MB;单任务按每像素 28 字节估算,实测小模板约 5~7、模板超过场景四分之一时约 24~26),并行带来的额外内存不随并发请求数放大。匹配核仍是 `cv2.matchTemplate(TM_SQDIFF)`,得分口径不变。
+- **验证**:`test_parallel_and_sequential_results_are_identical`(并行与串行逐位相同)、`test_results_identical_to_plain_opencv_reference`(与改造前的原始算法逐位相同)、`test_run_jobs_keeps_order_and_propagates_errors`、`test_corrupt_template_error_surfaces_from_parallel_matching`、内存额度 4 个用例(`test_helper_threads_are_bounded_by_global_memory_budget`、`test_helper_budget_is_shared_across_concurrent_requests`、`test_helper_budget_released_when_job_fails`、`test_recognizer_charges_scene_memory_and_survives_exhausted_budget`)。实测(毫秒,中位数):
+
+  | 场景 | 用例 | 改造前 | 现:关闭并行 | 现:默认并行 | 提速 |
+  |---|---|---|---|---|---|
+  | 1920x1080 | 阈值 0.97,1 模板 | 216.7 | 189.2 | 56.0 | 3.9x |
+  | 1920x1080 | 阈值 0.97,3 模板 | 684.0 | 607.9 | 171.5 | 4.0x |
+  | 1920x1080 | 未配阈值,1 模板 | 327.6 | 208.6 | 66.5 | 4.9x |
+  | 1920x1080 | 未配阈值,3 模板 | 1059.0 | 620.2 | 163.3 | 6.5x |
+  | 1080x2400 | 阈值 0.97,1 模板 | 336.7 | 301.4 | 93.8 | 3.6x |
+  | 1080x2400 | 阈值 0.97,3 模板 | 935.9 | 833.6 | 258.7 | 3.6x |
+  | 1080x2400 | 未配阈值,3 模板 | 1367.2 | 859.0 | 212.2 | 6.4x |
+  | 1280x720 | 阈值 0.97,1 模板 | 97.0 | 88.7 | 21.1 | 4.6x |
+  | 1280x720 | 阈值 0.97,3 模板 | 297.1 | 264.9 | 67.9 | 4.4x |
+
+  多轮实测的范围:1080p 单模板 3.2~3.9 倍,3 模板 4.0~5.1 倍。**需要如实说明的局限**:并行是把闲着的核用起来,总 CPU 用量没有减少(「关闭并行」一列才是 CPU 用量的真实降幅,严格阈值下只有约 1.1 倍)。所以很多请求同时到来、CPU 已经跑满时,吞吐提升有限——见下方 HTTP 并发数字。
+
+### 候选提取对整张得分图扫三遍
+
+- **现象**:模板没配阈值(走 0.5 下限)时,同一张图比配了严格阈值慢 100 ms 以上(单模板 328 ms 对 217 ms)。
+- **根因**:每个尺度的后处理是 `1 - diff / max_diff`(整图浮点运算)→ `np.where`(整图比较)→ 花式索引取分,三遍全图扫描并把全部候选物化出来;宽松阈值下每个尺度约 160 万个候选,这一步每尺度就要 25 ms。
+- **修法**:新增 `select_candidates`——把阈值换算成平方差上限,对平方差图只做一遍比较;候选没超上限时直接取,超过每尺度 200 个的上限时,先在等距抽样上估一个分位数把范围缩到几千个,再精确选出最小的 200 个;最后只对选中的候选用**与原实现相同的 float32 表达式**复核 `得分 >= 阈值`,保证判定口径逐位不变。每尺度的后处理从 25 ms 降到 0.4~1.6 ms。
+- **验证**:`tests/unit/test_template_candidates.py` 7 个用例,在真实截图的平方差图上与直白参考实现(整图换算得分 → 阈值 → 稳定排序取前 K)逐元素对照:`test_under_limit_matches_reference_on_real_ssd_map`(严格阈值)、`test_topk_matches_reference_on_real_ssd_map`(宽松阈值,几十万候选)、`test_boundary_candidates_follow_exact_score_predicate`(阈值恰好卡在真实得分上)等。上表「未配阈值」各行的「关闭并行」一列即这一项的纯收益(328 → 209 ms、1059 → 620 ms)。
+
+### 候选超过上限时,并列得分的取舍不确定
+
+- **现象**:平坦模板(纯色块等)会在大片区域打出完全相同的得分,候选数超过每尺度 200 个的上限时,留下哪 200 个没有明确规则。
+- **根因**:原实现用 `np.argpartition` 取前 200,并列元素的取舍依赖 numpy 的内部实现,换个版本结果可能不同。
+- **修法**:`_smallest_k` 对并列元素按行优先位置(先上后下、先左后右)取前者,结果完全确定。
+- **验证**:`test_ties_resolved_by_position`(纯色场景全图并列,取行优先的前 200 个);`test_candidate_count_is_bounded_per_scale` 保持绿(上限语义不变)。
+
+### NMS 是纯 Python 双重循环
+
+- **现象**:候选上千(多尺度 × 每尺度 200)时,去重本身就要几十到两百多毫秒(实测 1000 个候选:密集成簇时 21 ms,稀疏分布时 221 ms)。
+- **根因**:`non_max_suppression` 逐对调用 Python 函数算 IoU,复杂度 O(n·k)。
+- **修法**:框数达到 32 个时改用 numpy 向量化的贪心 NMS(每保留一个框,一次算出它与其后所有框的 IoU);运算顺序与原实现一致(同为 float64、同样的稳定排序),输出逐位相同。少于 32 个框时仍走原循环(小输入下更省)。同样的 1000 个候选降到 3.8 ms / 23 ms。
+- **验证**:`test_nms_vectorized_matches_pairwise_reference`(801 个框,含并列得分、密集重叠簇、零面积框,4 种 IoU 阈值下与逐对参考实现逐元素相同)。
+
+### 缓存命中时仍然整图解码
+
+- **现象**:开启结果缓存后,1080p PNG 的命中请求仍要 28~40 ms。
+- **根因**:`run_recognition` 先把图片解码(1080p PNG 约 23 ms),再算缓存键查缓存。而缓存键只取决于原始压缩字节和请求参数,命中时解码结果完全用不上。
+- **修法**:顺序改为「读字节 → 字节上限校验 → 查缓存 → **未命中才解码** → 像素上限校验」。只有成功的识别结果才会写入缓存,所以命中就意味着同样的字节此前已通过全部校验;坏图、超限图照常被拒且不进缓存。缓存关闭时仍然连缓存键都不算。
+- **验证**:`test_cache_hit_skips_image_decoding`、`test_cache_hit_skips_image_decoding_for_path_input`(用直通计数器观测真实的 `decode_image_bytes` 调用次数)、`test_undecodable_and_oversized_inputs_rejected_with_cache_enabled`、`test_cache_disabled_computes_no_key`。HTTP 实测命中耗时:base64 35.2 → 15.3 ms,本地路径 27.7 → 5.6 ms,文件上传 40.3 → 11.2 ms。
+
+### 上传接口把文件白白 base64 编码一遍
+
+- **现象**:`/v1/recognize/upload` 每次都把上传的文件整体做一次 base64 编码,而编码出的字符串从来不会被解码使用;路由里还提前把图解码了(缓存命中也逃不掉)。
+- **根因**:路由为了满足 `RecognizeRequest` 的 schema,硬造了一个 `ImageInput(base64=...)`。
+- **修法**:上传的原始字节直接传给管线(`run_recognition(..., raw_bytes=...)`),`ImageInput` 用固定占位;解码统一由管线在缓存未命中后进行。副作用是好事:同一张图不论用上传还是 JSON base64 发来,现在共用同一条缓存。
+- **验证**:`test_upload_shares_cache_with_json_request`、`test_upload_undecodable_file_returns_400`、`test_raw_bytes_input_shares_cache_entry_with_base64`、`test_raw_bytes_over_byte_limit_rejected`。
+
+### ROI 请求先整图转色再裁剪
+
+- **现象**:带 ROI 的请求仍对整张图做一次 BGR→RGB 转换,然后才裁出一小块。
+- **修法**:先裁 ROI 再转色(裁出的像素逐位相同,且是连续内存)。
+- **验证**:`test_roi_crop_is_converted_alone_and_pixel_exact`。
+
+### YOLO / OCR 模型看到的是红蓝对调的图
+
+- **现象**:同一张真实截图(`tests/fixtures/game_race.jpg`),ultralytics 自己读文件能检出 4 个目标,经服务管线只检出 1 个,且框上沿偏了 23 像素;PaddleOCR 读出的文字相同,但置信度与框位置都有偏差(框差 1~3 像素)。
+- **根因**:管线内部以 RGB 流转,识别器原样把 RGB 数组递给第三方库。但 ultralytics 对 ndarray 输入按 **BGR** 处理(`predictor.preprocess` 里 `im[..., ::-1]  # BGR to RGB`),PaddleOCR 2.x 同样是 OpenCV 的 BGR 口径(它们自己读文件得到的就是 BGR)。于是模型看到的是红蓝通道对调的图。冒烟测试和 `scripts/gen_expected.py` 是绕过管线、直接把 `cv2.imread` 的 BGR 图喂给 YOLO 识别器的,所以一直没暴露。
+- **修法**:管线的 RGB 约定不变,新增 `recognizers.base.rgb_to_bgr`,YOLO / YOLO-World / OCR 三个识别器在调库前转回 BGR(1080p 一次转换约 0.3 ms)。冒烟测试与 `gen_expected.py` 里直接喂 BGR 的地方改为按识别器契约喂 RGB。
+- **验证**:默认套件 `tests/unit/test_recognizer_inputs.py` 4 个用例(用最小替身观察「识别器递给模型的数组」——默认环境装不了 torch / paddle,测试里已注明原因);冒烟套件新增 `test_yolo_pipeline_matches_native_file_prediction`、`test_ocr_pipeline_matches_native_file_prediction`,用真实模型断言「服务管线结果 == 库自己读文件的结果」(个数、类别、置信度误差 < 1e-4、框误差 < 0.5 像素),**修复前实测为红、修复后为绿**。12 个冒烟用例在全量依赖环境全过。
+- **说明**:本机(x86 macOS)装不了项目锁定的 torch / paddlepaddle 版本,冒烟是在替代环境跑的(torch 2.2.2、ultralytics 8.4、paddlepaddle 2.6.2、paddleocr 2.10);结论依据的是库的输入约定,与版本关系不大,但建议在基准环境再跑一次 `uv run pytest -m smoke`。
+
+### GPU 上 YOLO 取结果会抛 TypeError
+
+- **现象**(按 torch 的既定行为推断,本机无 GPU 未实测):模型跑在 GPU 上时,`np.asarray(boxes.xyxy)` 会抛 `TypeError: can't convert cuda:0 device type tensor to numpy`,YOLO / YOLO-World 请求全部 500。
+- **根因**:ultralytics 的结果张量留在模型所在设备上,CUDA 张量不能直接转 numpy。
+- **修法**:新增 `recognizers.yolo.boxes_to_numpy`,先 `boxes.cpu().numpy()` 再取 `xyxy / conf / cls`;CPU 上行为等价。
+- **验证**:`test_yolo_feeds_bgr_and_reads_boxes_from_device`、`test_yolo_world_feeds_bgr_and_reads_boxes_from_device`(替身张量在未 `.cpu()` 时转 numpy 会报错,模拟 CUDA 张量的行为);CPU 真实模型冒烟全过。GPU 实机验证仍在 `docs/开发说明.md` 的手动测试清单里。
+
+### 端到端实测(HTTP,1080p PNG 1.49 MB,阈值 0.97)
+
+同一份脚本(`scripts/bench_http.py`)在机器空闲时先后跑在改造前(master)与改造后的代码上,检出结果完全相同(`[1.0, [1193, 632, 1366, 835]]`)。改造后一列测于提交 `91e38ce`;其后的提交只给并行加了全局内存额度并调整估算系数,1080p 下不改变并行度:
+
+| 请求 | 改造前 | 改造后 |
+|---|---|---|
+| `/v1/match` base64,1 模板(默认五档) | 262.0 ms | 107.1 ms |
+| `/v1/match` base64,3 模板 | 729.9 ms | 206.4 ms |
+| `/v1/match` 本地路径,1 模板 | 263.0 ms | 96.9 ms |
+| `/v1/recognize/upload`,1 模板 | 260.6 ms | 113.6 ms |
+| `/v1/match` base64 + ROI 400x300 | 50.3 ms | 42.8 ms |
+| `/v1/match` base64,1 模板配 `scales: [1.0]` | 261.3 ms(旧代码不认该参数) | 81.6 ms |
+| 4 路并发,默认五档 | 10.2 请求/秒,P50 361 ms,P95 549 ms | 13.8 请求/秒,P50 284 ms,P95 393 ms |
+| 4 路并发,模板配 `scales: [1.0]` | 11.6 请求/秒,P50 326 ms | 34.2 请求/秒,P50 111 ms,P95 147 ms |
+| 缓存命中 base64 / 本地路径 / 上传 | 35.2 / 27.7 / 40.3 ms | 15.3 / 5.6 / 11.2 ms |
+
+改造后单模板请求里,识别本身约 60 ms,其余主要是 PNG 解码(约 23 ms)与传输、base64、JSON(约 15 ms),这部分是固定开销。
+
+### 明确不改
+
+- **自研「共享场景频谱」匹配核**:完整实现并实测过,串行快 1.4 倍,但多线程一起跑被内存带宽卡死(1080p 并行 5 路 95 ms,不如「原核 + 并行」的 68 ms;4K 慢 1.5 倍),代码量与数值风险更大而收益为负,已删除。数据见计划文档第四节。
+- **金字塔 / 降采样搜索**:无损剪枝在阈值 0.97 时粗层仍幸存 7%~60%,剪不动;有损版本会漏检。
+- **单尺度下把场景切成横条并行**:重叠区让总计算量变成 1.4~1.9 倍,只在「单尺度 + CPU 空闲」时有收益,且无法保证与整图匹配逐位相同。
+- **OCR 调参**:真实 PaddleOCR 实测,`cpu_threads` 6 / 10 / 12 无稳定差别;关方向分类器只快 2%~8%;`rec_batch_num=16` 快约 10% 但识别出的文字会变;`enable_mkldnn` 在替代环境的 paddle 构建上直接报错。不改默认值。OCR 最有效的提速手段是调用方带 ROI(实测 857 → 120 ms、3612 → 308 ms),已写入使用文档与部署文档。
+- **`base64` 换更快的严格解码实现**:可省约 3 ms,但畸形输入的接受范围可能变化,不值得。
+- **解码前按文件头预检分辨率**:能挡住「字节数不大但解码后极大」的图,属于安全加固而非性能优化,需逐格式解析文件头;本批次只记录不改,建议单独立项。
+- **期望值文件不重新生成**:修正输入通道后,`tests/fixtures/*.expected.json` 里 YOLO / OCR 的期望值仍在容差内(冒烟全过)。本机不是基准环境,不在这里重生成;建议在基准环境跑 `scripts/gen_expected.py` 复核一次。
+
+---
+
 ## 2026-08-20 依赖声明平台化防御批次
 
 > 配套计划:`plan/2026-08-20-依赖声明平台化防御计划.md`。本批次修复"声明依赖 vs 各平台实际可用组合"的冲突,并给关键约束加回归守门。此前记在「明确不改」的 torch pin 漂移问题,本批已正式解决(下方旧条目保留作历史)。

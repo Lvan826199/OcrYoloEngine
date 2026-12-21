@@ -7,11 +7,19 @@
 
 ## [未发布]
 
+### 性能
+- **模板匹配多核并行**：一次请求里的「模板 × 尺度」拆成小任务并行匹配，匹配结果与之前逐位相同。本机实测（i7-8700B，1080p 截图）单模板 217 → 56 ms、3 模板 684 → 172 ms，多轮范围 3~5 倍；模板没配阈值时后处理另有优化，合计 5~6.5 倍。HTTP 端到端 `/v1/match` 单模板 262 → 107 ms、3 模板 730 → 206 ms。并行度由新配置 `OYE_TEMPLATE_WORKERS` 控制（`0` 自动，`1` 关闭）；并行带来的额外内存有全局上限。**注意**：并行是把闲着的核用起来，总 CPU 用量基本没变，所以 CPU 已跑满的高并发场景提升有限（4 路并发吞吐 10.2 → 13.8 请求/秒）。取舍见 ADR 0011。
+- **结果缓存命中不再解码图片**：缓存查询提前到图像解码之前，1080p 截图的命中耗时从 28~40 ms 降到 6~15 ms；`/v1/recognize/upload` 不再把上传的文件白白 base64 编码一遍，且与 JSON 请求共用同一条缓存。
+- **基准脚本**：新增 `scripts/bench_template.py`（内置改造前的算法作对照）与 `scripts/bench_http.py`（真实服务的延迟与并发吞吐），用入库的真实截图复现上述数字。
+
 ### 新增
+- **模板可配置匹配尺度**：模板 `params.scales`（`configs/templates.yaml`，或 `POST /v1/templates` 的 `scales` 表单字段）可覆盖默认的 0.8~1.2 五档。模板与待识别截图同分辨率时配 `scales: [1.0]`，只算一档，CPU 用量降到约五分之一（单模板 219 → 39 ms；4 路并发吞吐 13.8 → 34.2 请求/秒）。不配置时行为不变；写错在加载 / 上传时报错（上传返回 422）。
 - **模板远程管理**：`POST /v1/templates`（multipart 上传模板图+登记，立即生效且持久化于 `templates_store/managed/`）与 `DELETE /v1/templates/{name}`；与静态配置同名返回 409 `TEMPLATE_CONFLICT`（新错误码），托管数量上限可配。多机 device_agent 可自助登记自己 App 的图标模板。
 - **调用方归因**：`OYE_API_KEY_NAMES` 把 API key 映射为调用方名，所有日志自动带 `caller` 字段、`/metrics` 请求计数带 `caller` 标签（CLI/MCP 分别归因 `cli`/`mcp-local`）。部门级多调用方的用量归因与排障基础。新增默认测试 20 个（235 全绿）。取舍见 ADR 0010。
 
 ### 修复
+- **YOLO / OCR 输入通道顺序**：管线内部是 RGB，而 ultralytics 与 PaddleOCR 对数组输入按 BGR 处理，模型此前看到的是红蓝对调的图。真实模型实测同一张截图：yolov8n 自己读文件检出 4 个目标，经服务只检出 1 个且框有偏移；OCR 置信度与框位置有偏差。现在识别器在调库前转回 BGR，服务结果与库自己读文件的结果一致（新增 2 个真实模型冒烟用例守护）。**升级后 YOLO / OCR 的检出数量、置信度、坐标会与之前不同（与库的原生结果对齐）**，依赖具体数值的调用方请留意。取舍见 ADR 0012。
+- **GPU 上 YOLO 取结果报错**：结果张量先搬回主机内存再转 numpy，避免模型跑在 GPU 时 `TypeError`（CPU 实测等价；GPU 未实测）。
 - **依赖声明平台化**:torch/torchvision(Windows shm.dll)与 paddlepaddle/albumentations(Windows OneDNN)的版本上界改用 `sys_platform == 'win32'` 限定,非 Windows 平台分叉到各自实测组合(Linux: torch 2.10.x / torchvision 0.25.x / paddlepaddle 3.3.x / albumentations 2.0.x,真实冒烟全绿);`uv sync` 不再把非 Windows 环境强行降级到 Windows 组合。clip git 依赖钉定 commit;`scripts/check.sh` 的 sync 改 `--inexact`,不再删除环境中多装的 OCR/YOLO 栈。新增 5 个声明守门测试(默认 215 全绿)。每条 pin 的来源问题与实测证据见 `docs/设计与决策.md` ADR 0009 归因表;Windows 侧 dry-run 已确认 torch/torchvision/paddlepaddle/albumentations 解析零变化。
 
 ## [0.3.0] - 2026-08-20
