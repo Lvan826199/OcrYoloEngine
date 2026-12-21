@@ -182,7 +182,10 @@ def _run_single_method(
 
     try:
         raws = ctx.executor.submit(
-            model_key, _infer, serialize=recognizer.requires_serial_inference
+            model_key,
+            _infer,
+            serialize=recognizer.requires_serial_inference,
+            max_concurrency=recognizer.max_concurrency,
         )
     except Exception:
         # 失败(超时/过载/识别器异常)同样要进指标,否则 status="error" 永不出现。

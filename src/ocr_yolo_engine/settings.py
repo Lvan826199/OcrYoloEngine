@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     request_timeout_s: int = Field(default=30, gt=0)
     # 模板匹配单请求内(模板 × 尺度)的并行度:0 = 自动(不超过 8 与 CPU 核数),1 = 关闭并行。
     template_workers: int = Field(default=0, ge=0)
+    # OCR 工作进程数:0 = 在服务进程内推理(默认);N = 放进 N 个独立进程。PaddleOCR 推理
+    # 全程占着 GIL,放进独立进程后不再拖慢同进程的其他请求,N 个进程还能真正并行。
+    ocr_workers: int = Field(default=0, ge=0)
 
     max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     max_image_pixels: int = Field(default=4096 * 4096, gt=0)

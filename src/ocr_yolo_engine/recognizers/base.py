@@ -54,7 +54,14 @@ class Recognizer(ABC):
     # 上层不再对方法名做硬编码分支。
     uses_model_registry: bool = False
 
+    # 同一个模型键最多同时执行几次推理。None = 由 requires_serial_inference 决定(串行 1 个 /
+    # 不限);自带并发容量的识别器(如工作进程池)填具体数字,执行器按它发放名额。
+    max_concurrency: int | None = None
+
     @abstractmethod
     def infer(self, image: np.ndarray, ctx: InferContext) -> list[RawDetection]:
         """image 为 RGB;坐标基于输入图,偏移与归一化由上层 finalize_detections 完成。"""
         raise NotImplementedError
+
+    def close(self) -> None:  # noqa: B027 - 有意提供空的默认实现,不强制子类覆盖
+        """释放识别器占用的外部资源(如工作进程);默认无事可做,可重复调用。"""

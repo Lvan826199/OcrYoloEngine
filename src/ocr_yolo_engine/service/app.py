@@ -38,8 +38,8 @@ def create_app(ctx: AppContext | None = None, settings: Settings | None = None) 
     @asynccontextmanager
     async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
-        # 服务停止时关停推理线程池,不留孤儿线程。
-        app.state.ctx.executor.shutdown()
+        # 服务停止时关停推理线程池与识别工作进程,不留孤儿。
+        app.state.ctx.close()
 
     app = FastAPI(
         lifespan=_lifespan,

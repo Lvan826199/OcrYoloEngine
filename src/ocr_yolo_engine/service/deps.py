@@ -10,7 +10,8 @@ from ocr_yolo_engine.concurrency.executor import InferenceExecutor
 from ocr_yolo_engine.config_loader import load_model_specs, load_template_specs
 from ocr_yolo_engine.models.registry import ModelRegistry
 from ocr_yolo_engine.recognizers.base import Recognizer
-from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
+from ocr_yolo_engine.recognizers.isolated import ProcessIsolatedRecognizer
+from ocr_yolo_engine.recognizers.ocr import OcrRecognizer, ensure_ocr_installed
 from ocr_yolo_engine.recognizers.template import TemplateRecognizer
 from ocr_yolo_engine.recognizers.yolo import YoloRecognizer, load_model_for_spec
 from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
@@ -34,6 +35,26 @@ class AppContext:
     cache: ResultCache = field(default_factory=NullResultCache)
     # 托管模板注册表(经 API 上传的模板);None = 远程模板管理未启用(手工构造的旧测试)。
     template_manager: ManagedTemplateRegistry | None = None
+
+    def close(self) -> None:
+        """关停推理线程池,并释放各识别器占用的外部资源(如 OCR 工作进程)。可重复调用。"""
+        self.executor.shutdown()
+        for recognizer in self.recognizers.values():
+            recognizer.close()
+
+
+def build_ocr_recognizer(settings: Settings) -> Recognizer:
+    """按配置建 OCR 识别器:ocr_workers 为 0 时在服务进程内推理,否则放进独立的工作进程。"""
+    if settings.ocr_workers == 0:
+        return OcrRecognizer(settings=settings)
+    return ProcessIsolatedRecognizer(
+        "ocr_yolo_engine.recognizers.ocr:build_ocr_recognizer",
+        name="ocr",
+        factory_kwargs={"device": settings.device},
+        workers=settings.ocr_workers,
+        infer_timeout_s=settings.request_timeout_s,
+        precheck=ensure_ocr_installed,
+    )
 
 
 def build_context(settings: Settings | None = None) -> AppContext:
@@ -61,7 +82,7 @@ def build_context(settings: Settings | None = None) -> AppContext:
         timeout_s=settings.request_timeout_s,
     )
     recognizers: dict[Method, Recognizer] = {
-        "ocr": OcrRecognizer(settings=settings),
+        "ocr": build_ocr_recognizer(settings),
         "yolo": YoloRecognizer(registry=registry),
         "yolo_world": YoloWorldRecognizer(registry=registry),
         "template": TemplateRecognizer(

@@ -512,3 +512,88 @@ def test_ocr_pipeline_matches_native_file_prediction():
         xs, ys = [p[0] for p in box], [p[1] for p in box]
         native_bbox = [min(xs), min(ys), max(xs), max(ys)]
         assert all(abs(a - b) < 0.5 for a, b in zip(det.bbox, native_bbox, strict=True))
+
+
+def test_ocr_process_isolation_matches_in_process_real():
+    """OYE_OCR_WORKERS:真实 PaddleOCR 放进独立工作进程后,结果与在服务进程内推理逐条相同;
+    并发请求由多个工作进程分担,每个都得到同样的结果。"""
+    pytest.importorskip("paddleocr")
+    import threading
+
+    from ocr_yolo_engine.pipeline_runner import run_recognition
+    from ocr_yolo_engine.recognizers.isolated import ProcessIsolatedRecognizer
+    from ocr_yolo_engine.recognizers.ocr import OcrRecognizer
+    from ocr_yolo_engine.service.deps import build_ocr_recognizer
+    from ocr_yolo_engine.settings import Settings
+
+    in_process = _pipeline_ctx({"ocr": OcrRecognizer()})
+    host = build_ocr_recognizer(Settings(ocr_workers=2))
+    assert isinstance(host, ProcessIsolatedRecognizer)
+    isolated = _pipeline_ctx({"ocr": host})
+    _, req = _race_fixture_request(methods=["ocr"], conf_threshold=0.5)
+
+    def summarize(ctx):
+        detections = run_recognition(ctx, req).method_results["ocr"].detections
+        return [(d.text, round(d.confidence, 4), [round(v, 1) for v in d.bbox]) for d in detections]
+
+    try:
+        try:
+            expected = summarize(in_process)
+        except Exception as exc:  # noqa: BLE001 - 模型下载/联网失败时优雅跳过
+            pytest.skip(f"无法获取 PaddleOCR 模型:{exc}")
+        assert len(expected) >= 3, "对照前提:这张图上应读出多段文字"
+
+        assert summarize(isolated) == expected
+
+        results: list[object] = []
+
+        def call() -> None:
+            try:
+                results.append(summarize(isolated))
+            except Exception as exc:  # noqa: BLE001 - 线程里的失败带回主线程断言
+                results.append(exc)
+
+        threads = [threading.Thread(target=call) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(300)
+
+        assert results == [expected] * 4
+        stats = host.stats()
+        assert stats["alive"] == 2 and stats["spawned"] == 2, f"应恰好用到两个工作进程:{stats}"
+    finally:
+        in_process.close()
+        isolated.close()
+    assert host.stats()["alive"] == 0
+
+
+@pytest.mark.parametrize("ocr_workers", ["0", "1"])
+def test_mcp_stdio_with_real_ocr_keeps_stdout_protocol_only(tmp_path, ocr_workers):
+    """真实 `ocr-yolo mcp` 进程 + 真实 PaddleOCR:OCR 在服务进程内(0)或独立工作进程里(1),
+    stdout 上都只有协议消息——PaddleOCR 自己的日志不能混进协议通道。"""
+    pytest.importorskip("paddleocr")
+    import json
+
+    from tests.fixtures.mcp_stdio import FIXTURES, StdioMcpProcess
+
+    process = StdioMcpProcess(tmp_path, {"OYE_OCR_WORKERS": ocr_workers})
+    try:
+        process.initialize()
+        texts: list[list[str]] = []
+        for message_id in (2, 3):
+            result = process.call_tool(
+                message_id, "ocr", {"image_path": str(FIXTURES / "game_race.jpg")}
+            )
+            if result.get("isError"):
+                pytest.skip(f"无法获取 PaddleOCR 模型:{result['content'][0]['text'][:300]}")
+            body = json.loads(result["content"][0]["text"])
+            texts.append([d["text"] for d in body["method_results"]["ocr"]["detections"]])
+        assert process.close() == 0
+    finally:
+        if process.proc.poll() is None:
+            process.proc.kill()
+            process.proc.wait(10)
+
+    assert len(texts[0]) >= 3 and texts[0] == texts[1]
+    assert process.not_protocol == []

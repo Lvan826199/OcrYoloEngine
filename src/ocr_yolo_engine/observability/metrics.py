@@ -16,6 +16,8 @@ _requests: dict[tuple[str, str, str], int] = defaultdict(int)
 _seconds_sum: dict[str, float] = defaultdict(float)  # method -> 累计耗时(秒)
 _seconds_count: dict[str, int] = defaultdict(int)  # method -> 次数
 _cache_events: dict[str, int] = defaultdict(int)  # event(hit/miss) -> 次数
+# (识别方式, 事件) -> 次数;事件为 started / lost / timeout(仅进程隔离的识别器会产生)。
+_worker_events: dict[tuple[str, str], int] = defaultdict(int)
 
 
 def record(method: str, elapsed_ms: float, ok: bool = True) -> None:
@@ -34,6 +36,12 @@ def cache_event(event: str) -> None:
         _cache_events[event] += 1
 
 
+def worker_event(recognizer: str, event: str) -> None:
+    """记录一次识别工作进程事件:event 为 "started"(拉起)/ "lost"(失联)/ "timeout"(超时被杀)。"""
+    with _lock:
+        _worker_events[(recognizer, event)] += 1
+
+
 def reset() -> None:
     """清空所有计数(主要给测试用)。"""
     with _lock:
@@ -41,6 +49,7 @@ def reset() -> None:
         _seconds_sum.clear()
         _seconds_count.clear()
         _cache_events.clear()
+        _worker_events.clear()
 
 
 def render() -> str:
@@ -67,4 +76,10 @@ def render() -> str:
         lines.append("# TYPE oye_cache_events_total counter")
         for event in sorted(_cache_events):
             lines.append(f'oye_cache_events_total{{event="{event}"}} {_cache_events[event]}')
+        lines.append("# HELP oye_worker_events_total 识别工作进程的拉起/失联/超时次数")
+        lines.append("# TYPE oye_worker_events_total counter")
+        for (recognizer, event), count in sorted(_worker_events.items()):
+            lines.append(
+                f'oye_worker_events_total{{recognizer="{recognizer}",event="{event}"}} {count}'
+            )
     return "\n".join(lines) + "\n"

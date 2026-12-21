@@ -78,7 +78,8 @@ def _cmd_infer(args: argparse.Namespace) -> int:
     bind_caller("cli")
 
     root = os.path.dirname(os.path.realpath(args.image)) or "."
-    ctx = build_context(Settings(allowed_path_roots=[root]))
+    # 单次推理没有「别的请求」可被拖慢:OCR 一律在本进程内跑,不另起工作进程。
+    ctx = build_context(Settings(allowed_path_roots=[root], ocr_workers=0))
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
     templates = [t.strip() for t in args.templates.split(",")] if args.templates else None
     req = RecognizeRequest(
@@ -90,7 +91,7 @@ def _cmd_infer(args: argparse.Namespace) -> int:
     )
     resp = run_recognition(ctx, req)
     print(json.dumps(resp.model_dump(), ensure_ascii=False, indent=2))
-    ctx.executor.shutdown()
+    ctx.close()
     return 0
 
 
@@ -115,8 +116,8 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     try:
         server.run(transport="stdio")
     finally:
-        # 客户端断开即退,不留孤儿推理线程(对齐 serve 的 lifespan 与 infer 的收尾)。
-        ctx.executor.shutdown()
+        # 客户端断开即退,不留孤儿推理线程与工作进程(对齐 serve 的 lifespan 与 infer 的收尾)。
+        ctx.close()
     return 0
 
 
