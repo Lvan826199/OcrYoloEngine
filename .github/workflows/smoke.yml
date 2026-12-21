@@ -69,3 +69,51 @@ jobs:
               --configs 0,1,2,1x2,2x2,4x1 --seconds 6 2>&1 | tail -22
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Windows 的重依赖组合与 Linux 不同(paddlepaddle 2.6.x / torch 2.5.x,见 pyproject 里按平台
+  # 分叉的声明),DLL 加载顺序、子进程启动方式也不同:真实模型在 Windows 上单独再跑一遍。
+  smoke-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 uv
+        shell: pwsh
+        run: irm https://astral.sh/uv/install.ps1 | iex
+
+      - name: 缓存依赖与模型(uv / PaddleOCR 模型 / yolov8n 权重)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\uv\cache
+            ~\.paddleocr
+            yolov8n.pt
+          key: smoke-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: smoke-${{ runner.os }}-
+
+      - name: 安装全量依赖(含 OCR/YOLO 重依赖)
+        shell: pwsh
+        run: |
+          $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+          uv sync --extra dev --extra ocr --extra yolo
+
+      - name: 真实模型冒烟测试(Windows)
+        shell: pwsh
+        run: |
+          $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+          uv run pytest -m smoke -q
+
+      - name: OCR 进程隔离基准(仅手动触发,仅记录)
+        if: always() && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $versions = uv run python -c "from importlib.metadata import version as v; print(' | '.join(f'{p} {v(p)}' for p in ('paddlepaddle', 'paddleocr', 'torch', 'ultralytics')))"
+          $report = uv run python scripts/bench_ocr_isolation.py --configs 0,1,1x2,2x2 --seconds 5 | Select-Object -Last 22 | Out-String
+          $fence = '```'
+          "### OCR 进程隔离基准(Windows)`n$fence`n$report`n$versions`n$fence" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Write-Output $report $versions
