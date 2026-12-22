@@ -49,6 +49,17 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: 镜像里的 torch 是只有 CPU 的构建,没有带进 CUDA 运行库
+        run: |
+          docker run --rm --entrypoint python ocr-yolo:cpu -c '
+          import importlib.util, torch, torchvision
+          print("torch", torch.__version__, "| torchvision", torchvision.__version__, "| CUDA 构建:", torch.version.cuda)
+          assert torch.__version__.endswith("+cpu"), torch.__version__
+          assert torchvision.__version__.endswith("+cpu"), torchvision.__version__
+          assert torch.version.cuda is None
+          assert importlib.util.find_spec("nvidia") is None, "镜像里还有 NVIDIA 的运行库"
+          '
+
       - name: 在容器里跑真实识别
         run: bash scripts/docker_smoke.sh ocr-yolo:cpu
 
@@ -78,6 +89,15 @@ jobs:
               du -sm /app/.venv/lib/python*/site-packages/* 2>/dev/null | sort -rn | head -12'
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: 镜像里的 torch 是带 CUDA 的构建
+        run: |
+          docker run --rm --entrypoint python ocr-yolo:gpu -c '
+          import torch, torchvision
+          print("torch", torch.__version__, "| torchvision", torchvision.__version__, "| CUDA 构建:", torch.version.cuda)
+          assert not torch.__version__.endswith("+cpu"), torch.__version__
+          assert torch.version.cuda is not None
+          '
 
       - name: 在容器里跑真实识别(按 CPU)
         run: bash scripts/docker_smoke.sh ocr-yolo:gpu cpu

@@ -61,3 +61,14 @@ def test_images_do_not_keep_the_install_cache():
     for name in ("Dockerfile.cpu", "Dockerfile.gpu"):
         body = (ROOT / "docker" / name).read_text(encoding="utf-8")
         assert "UV_NO_CACHE=1" in body.replace("\\\n", " "), f"{name} 安装依赖时留下了缓存"
+
+
+def test_cpu_image_installs_the_cpu_only_torch_build():
+    """CPU 镜像装 yolo-cpu:Linux 上 PyPI 的 torch 带着 4 GB 多的 CUDA 运行库,没有显卡的镜像里
+    用不上。GPU 镜像装默认的 yolo。镜像里实际装的是哪种构建,由镜像构建的流水线核对
+    (.github/workflows/docker.yml)。"""
+    cpu = (ROOT / "docker" / "Dockerfile.cpu").read_text(encoding="utf-8")
+    gpu = (ROOT / "docker" / "Dockerfile.gpu").read_text(encoding="utf-8")
+
+    assert "RUN uv sync --frozen --no-dev --extra ocr --extra yolo-cpu\n" in cpu
+    assert "RUN uv sync --frozen --no-dev --extra ocr --extra yolo\n" in gpu

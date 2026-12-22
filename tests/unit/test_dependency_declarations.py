@@ -163,3 +163,49 @@ def test_docker_images_use_the_pinned_python():
     gpu = (_ROOT / "docker" / "Dockerfile.gpu").read_text("utf-8")
     gpu_pin = re.search(rf"\bUV_PYTHON={version}\b", gpu)
     assert gpu_pin, f"Dockerfile.gpu 必须设置 UV_PYTHON={major}.{minor}"
+
+
+# ---------------------------------------------------------------------------
+# yolo-cpu:与 yolo 相同,只是 Linux 上 torch / torchvision 取不带 CUDA 运行库的构建
+# ---------------------------------------------------------------------------
+
+
+def _uv_settings() -> dict:
+    data = tomllib.loads((_ROOT / "pyproject.toml").read_text("utf-8"))
+    return dict(data["tool"]["uv"])
+
+
+def test_cpu_only_extra_lists_exactly_what_the_default_one_does():
+    """yolo-cpu 与 yolo 装的是同一套东西,区别只在 Linux 上 torch / torchvision 从哪里取。
+    两份清单要一起改:只改一份的话,CPU 镜像里跑的就不是冒烟测过的那套组合。"""
+    extras = _extras()
+
+    assert extras["yolo-cpu"] == extras["yolo"]
+
+
+def test_cpu_only_extra_takes_torch_from_the_cpu_index_on_linux_only():
+    """只有 Linux 上有「带 CUDA」与「只有 CPU」两种构建之分(PyPI 上 Linux 的 torch 带着 4 GB 多的
+    CUDA 运行库);Windows 与 macOS 上 PyPI 的 torch 本来就是 CPU 构建,不用换地方取。"""
+    uv = _uv_settings()
+
+    assert [{"extra": "yolo"}, {"extra": "yolo-cpu"}] in uv["conflicts"]  # 两个不能同时装
+    index = {entry["name"]: entry for entry in uv["index"]}["pytorch-cpu"]
+    assert index["url"] == "https://download.pytorch.org/whl/cpu"
+    assert index["explicit"] is True  # 只给下面点了名的两个包用,别的包不到那里找
+    wanted = [{"index": "pytorch-cpu", "extra": "yolo-cpu", "marker": "sys_platform == 'linux'"}]
+    assert uv["sources"]["torch"] == wanted
+    assert uv["sources"]["torchvision"] == wanted
+
+
+def test_lockfile_keeps_both_torch_builds_at_the_same_version():
+    """锁文件里 Linux 上的 torch / torchvision 各有两份:PyPI 的(带 CUDA)与 CPU 构建(版本号带
+    +cpu)。两份的版本号要相同——流水线的冒烟用的是前一份,CPU 镜像装的是后一份。"""
+    lock = tomllib.loads((_ROOT / "uv.lock").read_text("utf-8"))
+    for name in ("torch", "torchvision"):
+        entries = [package for package in lock["package"] if package["name"] == name]
+        versions = sorted(package["version"] for package in entries)
+        cpu_only = [package for package in entries if package["version"].endswith("+cpu")]
+        assert len(cpu_only) == 1, f"{name} 应当恰好有一份 CPU 构建,实际:{versions}"
+        assert cpu_only[0]["source"] == {"registry": "https://download.pytorch.org/whl/cpu"}
+        same = cpu_only[0]["version"].removesuffix("+cpu")
+        assert same in versions, f"{name} 的 CPU 构建与默认的不是同一个版本:{versions}"

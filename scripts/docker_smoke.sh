@@ -127,6 +127,15 @@ print(f"目标检测:通过({len(objects)} 个目标,含首次下载与加载模
 import clip  # noqa: E402,F401
 
 print("开放词汇检测的文本编码器:已安装")
+
+# 5. 它的权重(约 350 MB,第一次用时下载)在容器里放在哪:部署文档让人给这个目录挂卷
+from pathlib import Path  # noqa: E402
+
+from ultralytics.utils import SETTINGS  # noqa: E402
+
+where = (Path(SETTINGS["weights_dir"]) / "clip").resolve()
+assert str(where) == "/app/weights/clip", f"文字编码器的存放目录变了:{where}(部署文档 3.4 要跟着改)"
+print("开放词汇检测的文字编码器存放目录:", where)
 PY
 }
 

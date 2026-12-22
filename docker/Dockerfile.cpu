@@ -14,10 +14,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # 从官方镜像取 uv 可执行文件
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-# 按锁文件安装(含 OCR/YOLO,排除 dev);--frozen 确保与 uv.lock 完全一致
+# 按锁文件安装(含 OCR/YOLO,排除 dev);--frozen 确保与 uv.lock 完全一致。
+# yolo-cpu:与 yolo 相同,只是 torch 取不带 CUDA 运行库的构建(没有显卡用不上,省 4 GB 多)
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
-RUN uv sync --frozen --no-dev --extra ocr --extra yolo
+RUN uv sync --frozen --no-dev --extra ocr --extra yolo-cpu
 
 # 把项目虚拟环境加入 PATH,使 ocr-yolo 命令可直接运行
 ENV PATH="/app/.venv/bin:$PATH"

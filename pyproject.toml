@@ -45,6 +45,17 @@ yolo = [
     "ultralytics>=8.3",
     "clip @ git+https://github.com/ultralytics/CLIP.git@488e81a6711eea7346872b46ea928b367da8889d",
 ]
+# 与 yolo 一模一样的清单,区别只在 Linux 上 torch / torchvision 取不带 CUDA 运行库的构建
+# (见下面的 [tool.uv.sources]):PyPI 上 Linux 的 torch 带着 4 GB 多的 CUDA 库,没有显卡的机器用不上。
+# CPU 镜像装这一个;两个不能同时装。改 yolo 时这里要跟着改(有守门用例)。见 ADR 0019。
+yolo-cpu = [
+    "torch>=2.5,<2.6; sys_platform == 'win32'",
+    "torch>=2.6,<2.11; sys_platform != 'win32'",
+    "torchvision>=0.20,<0.21; sys_platform == 'win32'",
+    "torchvision>=0.21,<0.26; sys_platform != 'win32'",
+    "ultralytics>=8.3",
+    "clip @ git+https://github.com/ultralytics/CLIP.git@488e81a6711eea7346872b46ea928b367da8889d",
+]
 # MCP 服务封装:把识别能力做成 MCP 工具供 AI Agent 调用(stdio)。
 # 钉 2.x:2.0 重构了包布局(MCPServer 取代 FastMCP),与 1.x 不兼容。
 # mcp 是轻量纯 Python 包;同时放进 dev,保证 MCP 测试进默认套件与 CI(默认全绿口径)。
@@ -64,6 +75,21 @@ allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ocr_yolo_engine"]
+
+# yolo 与 yolo-cpu 二选一:同一个包(torch)在两边取自不同的地方,不能同时装。
+[tool.uv]
+conflicts = [[{ extra = "yolo" }, { extra = "yolo-cpu" }]]
+
+# PyTorch 官方的 CPU 构建;explicit = true 表示只给下面点了名的包用,别的包不到这里找。
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+# 只在 Linux 上换:Windows 与 macOS 上 PyPI 的 torch 本来就是 CPU 构建。
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", extra = "yolo-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", extra = "yolo-cpu", marker = "sys_platform == 'linux'" }]
 
 [tool.ruff]
 line-length = 100
