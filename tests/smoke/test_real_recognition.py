@@ -424,6 +424,94 @@ def test_yolo_world_game_race_real():
     assert abs(cy - want["center"][1]) <= tol
 
 
+def test_yolo_world_prompt_switch_reuses_the_text_encoder_real(monkeypatch):
+    """真实的开放词汇模型来回换提示词:文字编码器只从磁盘加载一次,检出与 ultralytics 公开接口
+    逐项一致。
+
+    ultralytics 8.4.251 公开的 `set_classes` 每次都重新加载文字编码器(约 350 MB 的 CLIP),本机实测
+    每换一次 3.1 秒;识别器改成直接调内层接口、把编码器留着,0.4 秒。这条用例守两件事:
+    - 编码器确实只建了一次——以后升级 ultralytics,内层接口对不上、悄悄退回了慢的公开接口,这里会红;
+    - 检出的东西与公开接口一样——照着公开接口做的那三步里少了哪一步,这里会红(只改提示词、
+      不重置 predictor 时,检出的是上一组提示词的结果,而且不报错)。
+    """
+    pytest.importorskip("ultralytics")
+    import gc
+    import time
+    import weakref
+
+    from ultralytics import YOLOWorld
+    from ultralytics.nn import text_model
+
+    from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
+    from ocr_yolo_engine.recognizers.yolo import load_model_for_spec
+    from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
+
+    # 数一数文字编码器建了几次:原函数照常执行,只是多记一笔
+    built: list[tuple] = []
+    build = text_model.build_text_model
+
+    def counting(*args, **kwargs):
+        built.append(args)
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(text_model, "build_text_model", counting)
+
+    img, _ = _game_fixture("game_race")
+    registry = ModelRegistry(
+        {
+            "world": ModelSpec(
+                name="world", path="yolov8s-worldv2.pt", version="v2", kind="yolo_world"
+            )
+        },
+        loader_fn=load_model_for_spec,
+        cache_size=1,
+    )
+    recognizer = YoloWorldRecognizer(registry=registry)
+    asked = [["person", "car"], ["kart", "tree"], ["wheel", "road", "sign"], ["person", "car"]]
+    ours = []
+    took = []
+    try:
+        for prompts in asked:
+            started = time.perf_counter()
+            request = InferContext(conf_threshold=0.1, model="world", classes=prompts)
+            ours.append(recognizer.infer(_to_rgb(img), request))
+            took.append(time.perf_counter() - started)
+    except Exception as exc:  # noqa: BLE001 - 权重/CLIP 下载失败时优雅跳过
+        pytest.skip(f"无法获取 yolov8s-worldv2 权重或 CLIP 编码器:{exc}")
+    print("各次请求用时(秒,第一次含加载权重与文字编码器):", [round(t, 2) for t in took])
+
+    assert len(built) == 1, f"文字编码器建了 {len(built)} 次"
+
+    # 对照:另一个全新的模型对象,每组提示词都走 ultralytics 公开的 set_classes
+    reference = YOLOWorld("yolov8s-worldv2.pt")
+    for prompts, found in zip(asked, ours, strict=True):
+        reference.set_classes(list(prompts))
+        boxes = reference.predict(img, conf=0.1, verbose=False)[0].boxes.cpu().numpy()
+        expected = sorted(
+            (prompts[int(c)], round(float(conf), 3), [round(float(v), 1) for v in box])
+            for box, conf, c in zip(boxes.xyxy, boxes.conf, boxes.cls, strict=True)
+        )
+        got = sorted(
+            (d.label, round(d.confidence, 3), [round(float(v), 1) for v in d.bbox]) for d in found
+        )
+        assert [(label, len(box)) for label, _, box in got] == [
+            (label, len(box)) for label, _, box in expected
+        ], (prompts, got, expected)
+        for (_, got_conf, got_box), (_, want_conf, want_box) in zip(got, expected, strict=True):
+            assert abs(got_conf - want_conf) <= 0.002
+            assert np.allclose(got_box, want_box, atol=0.5)
+    assert any(ours), "对照前提:至少有一组提示词真的检出了东西"
+    assert not ours[1] or ours[1] != ours[0], "换了提示词,结果不该原封不动"
+
+    # 留着的编码器跟着模型走:模型卸载之后它也释放(约 0.5 GB),不留在识别器或别的什么地方
+    kept = registry.get("world")._oye_text_encoder
+    encoder = weakref.ref(kept[0])
+    del kept
+    registry.unload("world")
+    gc.collect()
+    assert encoder() is None, "模型卸载之后,文字编码器还被什么东西拿着"
+
+
 def test_yolo_world_concurrent_prompts_real():
     """并发不同提示词打同一模型:经执行器模型锁串行,结果不得串味(ADR 0007 守护)。
 

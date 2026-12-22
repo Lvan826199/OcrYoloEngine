@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+import inspect
 from typing import Any, Protocol
 
 import numpy as np
@@ -15,6 +17,9 @@ from ocr_yolo_engine.runtime import prepare_package_dll_directory
 
 # 已生效提示词 memo 挂在模型实例的这个属性上:registry.reload() 换实例后自然失效。
 _APPLIED_ATTR = "_oye_applied_classes"
+# 文字编码器也留在模型实例上(同一个理由:模型被卸载、被挤出内存时,它跟着一起释放)。
+# 包在元组里存:模型对象是 torch 的 Module,直接把另一个 Module 设成它的属性会被登记成子模块。
+_ENCODER_ATTR = "_oye_text_encoder"
 
 
 class _RegistryLike(Protocol):
@@ -35,6 +40,54 @@ def resolve_class_prompts(request_classes: list[str], spec: ModelSpec) -> list[s
     )
 
 
+def _keeps_encoder_on_request(inner: Any) -> bool:
+    """内层模型的 set_classes 有没有「把文字编码器留着」这个开关(cache_clip_model)。"""
+    setter = getattr(inner, "set_classes", None)
+    if not callable(setter):
+        return False
+    try:
+        return "cache_clip_model" in inspect.signature(setter).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def apply_prompts(model: Any, prompts: list[str]) -> None:
+    """把提示词设到开放词汇模型上;文字编码器加载一次,留着给下一次换提示词用。
+
+    ultralytics 8.4.251 公开的 `YOLOWorld.set_classes` 每次都从磁盘重新加载文字编码器(约 350 MB 的
+    CLIP)。真实模型上实测(yolov8s-worldv2,CPU,连续换 80 次):每次 3.13 秒;项目此前锁定的 8.4.60
+    是加载一次留在模型里,0.25 秒。这里照公开接口的三步做(设提示词、改类别名、重置 predictor),
+    只是设提示词那一步直接调内层模型、让它用留着的编码器:0.38 秒,检出与公开接口逐项一致。
+
+    两处容易做错的地方,都是实测出来的:
+    - 编码器不能留在内层模型上。重置 predictor 之后它会把内层模型整个拷贝一份,编码器挂在上面
+      就被一起拷贝(每次多 0.25 秒)。所以用之前挂上去,用完摘下来,留在外层。
+    - predictor 必须重置。只改提示词不重置,检出的还是上一组提示词的结果,而且不报错。
+
+    重置 predictor 留下的是成环的垃圾(每次几十 MB),要等回收器跑到才释放:实测不管它时内存在
+    1.0~1.5 GB 之间来回,换完回收一次则稳定在 1.03 GB(60 毫秒)。
+
+    内层接口对不上(模型对象不是这个结构,或者将来的版本改了)时退回公开接口:慢,但结果一样。
+    """
+    inner: Any = getattr(model, "model", None)
+    if not _keeps_encoder_on_request(inner):
+        model.set_classes(prompts)
+        return
+    kept = getattr(model, _ENCODER_ATTR, None)
+    if kept:
+        inner.clip_model = kept[0]
+    try:
+        inner.set_classes(list(prompts), cache_clip_model=True)
+    finally:
+        encoder = getattr(inner, "clip_model", None)
+        if encoder is not None:
+            setattr(model, _ENCODER_ATTR, (encoder,))
+            del inner.clip_model
+    inner.names = list(prompts)
+    model.predictor = None
+    gc.collect()
+
+
 class YoloWorldRecognizer(Recognizer):
     uses_model_registry = True
 
@@ -50,11 +103,11 @@ class YoloWorldRecognizer(Recognizer):
         model, spec = self._registry.resolve(ctx.model)
         prompts = resolve_class_prompts(ctx.classes, spec)
         ctx.model_version = spec.version
-        # set_classes 是模型实例的原地状态变更(CPU 实测 ~200ms/次),相同提示词跳过;
+        # 设提示词是模型实例的原地状态变更(CPU 实测约 0.4 秒,见 apply_prompts),相同提示词跳过;
         # 它与 predict 同处一次 infer 调用,即同一把模型锁内(requires_serial_inference=True
         # 且执行器按模型名加锁),并发不同提示词不会串 label。取舍见 ADR 0007。
         if getattr(model, _APPLIED_ATTR, None) != tuple(prompts):
-            model.set_classes(prompts)
+            apply_prompts(model, prompts)
             setattr(model, _APPLIED_ATTR, tuple(prompts))
         results = model.predict(rgb_to_bgr(image), conf=ctx.conf_threshold, verbose=False)
         out: list[RawDetection] = []

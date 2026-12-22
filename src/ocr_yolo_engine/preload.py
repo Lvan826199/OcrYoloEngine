@@ -74,7 +74,7 @@ def _preload_ocr(ctx: AppContext, report: Callable[[str], None]) -> None:
 def _preload_model(ctx: AppContext, spec: ModelSpec, report: Callable[[str], None]) -> None:
     report(f"预加载模型 {spec.name}……")
     started = time.perf_counter()
-    # 开放词汇模型第一次用时最慢的一步是加载文字编码器(没下载过还要先下载 338 MB):
+    # 开放词汇模型第一次用时最慢的一步是加载文字编码器(没下载过还要先下载约 350 MB):
     # 登记了默认提示词的按默认提示词来(识别器自己会取);没登记的用一个占位提示词。
     placeholder = spec.kind == "yolo_world" and not spec.default_classes
     request = InferContext(
