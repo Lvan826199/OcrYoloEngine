@@ -62,3 +62,29 @@ def test_auth_enabled_flag():
 def test_invalid_runtime_limits_rejected(kwargs):
     with pytest.raises(ValidationError):
         Settings(**kwargs)
+
+
+def test_dotenv_file_saved_with_a_byte_order_mark_is_read_in_full(monkeypatch, tmp_path):
+    """Windows 上不少工具存 UTF-8 时会在文件开头加一个 BOM(旧版记事本、PowerShell 5 的
+    `Out-File -Encoding utf8`)。改之前第一行的配置项因此被悄悄忽略——第一行要是
+    OYE_API_KEYS,服务就在没有鉴权的情况下启动了,而且没有任何提示。"""
+    (tmp_path / ".env").write_bytes(b"\xef\xbb\xbf" + b'OYE_API_KEYS=["k1"]\nOYE_MAX_WORKERS=7\n')
+    monkeypatch.chdir(tmp_path)
+
+    settings = Settings()
+
+    assert settings.api_keys == ["k1"]
+    assert settings.auth_enabled is True
+    assert settings.max_workers == 7
+
+
+def test_dotenv_file_without_a_byte_order_mark_still_reads(monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text(
+        '# 中文注释\nOYE_API_KEYS=["k1"]\nOYE_MAX_WORKERS=7\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    settings = Settings()
+
+    assert settings.api_keys == ["k1"]
+    assert settings.max_workers == 7

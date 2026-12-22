@@ -13,7 +13,11 @@ Device = Literal["auto", "cpu", "cuda"]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="OYE_", env_file=".env", extra="ignore")
+    # .env 按 utf-8-sig 读:带不带 BOM 都认。Windows 上不少工具存 UTF-8 时会加 BOM,按 utf-8 读的话
+    # 它会粘在第一行的名字前面,第一行的配置项就被悄悄忽略了(第一行要是 OYE_API_KEYS,鉴权就没开)。
+    model_config = SettingsConfigDict(
+        env_prefix="OYE_", env_file=".env", env_file_encoding="utf-8-sig", extra="ignore"
+    )
 
     device: Device = "auto"
     default_conf_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
@@ -99,10 +103,16 @@ def bad_settings_report() -> str | None:
         body = problems[0] if len(problems) == 1 else "".join(f"\n  {p}" for p in problems)
         # 这类错误里看不出值是从哪读来的,把两个来源都说出来
         return f"{body}\n  (配置项写在环境变量里,或者启动目录下的 .env 文件里)"
+    except UnicodeDecodeError:
+        # .env 是按 UTF-8 读的;旧版记事本存出来的是 GBK,带中文注释就读不出来
+        return "启动目录下的 .env 文件不是 UTF-8 编码,读不出来(另存为 UTF-8 即可)"
     except ValueError as exc:
         # pydantic-settings 的 SettingsError:列表 / 字典类型的配置项要写成 JSON,写的不是。
         # 它在各版本里导出的位置不一样(2.2 在 sources 里,2.14 在顶层),共同点是 ValueError 的子类。
-        return _unparsable(str(exc))
+        described = _unparsable(str(exc))
+        if described is None:
+            raise  # 认不出来的错误不乱说,原样抛出
+        return described
     return None
 
 
@@ -111,10 +121,10 @@ def _annotation(field: str) -> Any:
     return info.annotation if info is not None else None
 
 
-def _unparsable(message: str) -> str:
+def _unparsable(message: str) -> str | None:
     found = _UNPARSABLE.search(message)
     if found is None or found["field"] not in Settings.model_fields:
-        return "有一个列表或字典类型的配置项不是合法的 JSON"
+        return None
     field = found["field"]
     where = _SOURCES.get(found["source"])
     shape = (

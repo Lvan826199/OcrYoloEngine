@@ -281,6 +281,23 @@ def test_a_bad_setting_in_the_dotenv_file_says_where_it_is(monkeypatch, tmp_path
     )
 
 
+@pytest.mark.parametrize("encoding", ["gbk", "utf-16"])
+def test_a_dotenv_file_in_another_encoding_is_named_as_the_problem(
+    monkeypatch, tmp_path, capsys, encoding
+):
+    """.env 按 UTF-8 读。旧版记事本存出来的是 GBK(带中文注释就读不出来),Windows PowerShell 的
+    `>` 写出来的是 UTF-16:说的是「编码不对」这件事,而不是「某个配置项不是合法的 JSON」
+    (这类错误和它是同一个基类,第一版就这样说错了)。"""
+    (tmp_path / ".env").write_bytes("# 并发数(默认 4)\nOYE_MAX_WORKERS=2\n".encode(encoding))
+    monkeypatch.chdir(tmp_path)
+
+    assert cli.main(["serve"]) == 2
+
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "配置项有误,无法启动:启动目录下的 .env 文件不是 UTF-8 编码,读不出来(另存为 UTF-8 即可)"
+    )
+
+
 @pytest.mark.parametrize(
     "command",
     [
