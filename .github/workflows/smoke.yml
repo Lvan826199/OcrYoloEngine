@@ -10,7 +10,13 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Linux 上 torch 有两种构建,各跑一遍全集:默认的 yolo(PyPI 上带 CUDA 运行库的那份,有显卡的部署
+  # 用它;流水线的机器没有显卡,按 CPU 跑)与 yolo-cpu(不带 CUDA 运行库,CPU 镜像装的那份,ADR 0019)。
   smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        yolo: [yolo, yolo-cpu]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,13 +31,32 @@ jobs:
             ~/.cache/uv
             ~/.paddleocr
             yolov8n.pt
-          key: smoke-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: smoke-${{ runner.os }}-
+          key: smoke-${{ runner.os }}-${{ matrix.yolo }}-${{ hashFiles('uv.lock') }}
+          restore-keys: smoke-${{ runner.os }}-${{ matrix.yolo }}-
 
       - name: 安装全量依赖(含 OCR/YOLO 重依赖)
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          uv sync --extra dev --extra ocr --extra yolo
+          uv sync --extra dev --extra ocr --extra ${{ matrix.yolo }}
+
+      - name: 装上的 torch 是这一条腿要的那种构建
+        env:
+          WANT_CPU_BUILD: ${{ matrix.yolo == 'yolo-cpu' }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          uv run python - <<'PY'
+          import importlib.util
+          import os
+
+          import torch
+
+          want_cpu = os.environ["WANT_CPU_BUILD"] == "true"
+          has_nvidia = importlib.util.find_spec("nvidia") is not None
+          print("torch", torch.__version__, "| CUDA 构建:", torch.version.cuda, "| 装了 NVIDIA 的运行库:", has_nvidia)
+          assert torch.__version__.endswith("+cpu") == want_cpu, torch.__version__
+          assert (torch.version.cuda is None) == want_cpu, torch.version.cuda
+          assert has_nvidia != want_cpu
+          PY
 
       - name: 真实模型冒烟测试
         run: |
@@ -41,7 +66,7 @@ jobs:
       # 仅记录、不影响结果:在锁定依赖的 Linux 环境里看各识别方式推理时是否一直占着 GIL
       # (决定 OCR 是否需要独立进程),结果写进本次运行的摘要页。
       - name: GIL 占用诊断(仅记录)
-        if: always()
+        if: always() && matrix.yolo == 'yolo'
         continue-on-error: true
         run: |
           export PATH="$HOME/.local/bin:$PATH"
@@ -58,7 +83,7 @@ jobs:
       # 仅手动触发时跑、仅记录:量 OCR 放进独立工作进程(OYE_OCR_WORKERS)、再配推理线程数
       # (OYE_OCR_WORKER_THREADS)前后的差距,结果写进本次运行的摘要页。夜间定时不跑(要多花几分钟)。
       - name: OCR 进程隔离基准(仅手动触发,仅记录)
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always() && github.event_name == 'workflow_dispatch' && matrix.yolo == 'yolo'
         continue-on-error: true
         run: |
           export PATH="$HOME/.local/bin:$PATH"
