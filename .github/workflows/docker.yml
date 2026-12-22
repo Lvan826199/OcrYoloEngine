@@ -42,7 +42,10 @@ jobs:
           {
             echo "### CPU 镜像:$(docker image ls ocr-yolo:cpu --format '{{.Size}}')"
             echo '```'
+            docker info --format 'Docker {{.ServerVersion}},存储驱动 {{.Driver}}'
             docker run --rm --entrypoint sh ocr-yolo:cpu -c '
+              echo "--- 镜像里全部文件的总和"
+              du -shx / 2>/dev/null | tail -1
               du -sh /app/.venv /root/.cache /root/.local 2>/dev/null
               echo "--- 虚拟环境里最大的 12 个包"
               du -sm /app/.venv/lib/python*/site-packages/* 2>/dev/null | sort -rn | head -12'
@@ -83,7 +86,10 @@ jobs:
           {
             echo "### GPU 镜像:$(docker image ls ocr-yolo:gpu --format '{{.Size}}')"
             echo '```'
+            docker info --format 'Docker {{.ServerVersion}},存储驱动 {{.Driver}}'
             docker run --rm --entrypoint sh ocr-yolo:gpu -c '
+              echo "--- 镜像里全部文件的总和"
+              du -shx / 2>/dev/null | tail -1
               du -sh /app/.venv /root/.cache /root/.local 2>/dev/null
               echo "--- 虚拟环境里最大的 12 个包"
               du -sm /app/.venv/lib/python*/site-packages/* 2>/dev/null | sort -rn | head -12'
