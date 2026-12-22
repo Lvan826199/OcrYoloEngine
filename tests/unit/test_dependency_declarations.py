@@ -199,7 +199,7 @@ def test_cpu_only_extra_takes_torch_from_the_cpu_index_on_linux_only():
 
 def test_lockfile_keeps_both_torch_builds_at_the_same_version():
     """锁文件里 Linux 上的 torch / torchvision 各有两份:PyPI 的(带 CUDA)与 CPU 构建(版本号带
-    +cpu)。两份的版本号要相同——流水线的冒烟用的是前一份,CPU 镜像装的是后一份。"""
+    +cpu)。两份的版本号要相同:两个依赖组装出来的是同一个版本的两种构建,不是两个版本。"""
     lock = tomllib.loads((_ROOT / "uv.lock").read_text("utf-8"))
     for name in ("torch", "torchvision"):
         entries = [package for package in lock["package"] if package["name"] == name]

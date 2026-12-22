@@ -48,6 +48,7 @@ yolo = [
 # 与 yolo 一模一样的清单,区别只在 Linux 上 torch / torchvision 取不带 CUDA 运行库的构建
 # (见下面的 [tool.uv.sources]):PyPI 上 Linux 的 torch 带着 4 GB 多的 CUDA 库,没有显卡的机器用不上。
 # CPU 镜像装这一个;两个不能同时装。改 yolo 时这里要跟着改(有守门用例)。见 ADR 0019。
+# 只在用 uv 装的时候有区别:[tool.uv.sources] 别的安装工具不认,用 pip 装的话两个依赖组装出来一样。
 yolo-cpu = [
     "torch>=2.5,<2.6; sys_platform == 'win32'",
     "torch>=2.6,<2.11; sys_platform != 'win32'",
