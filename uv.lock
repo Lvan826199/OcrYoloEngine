@@ -3,40 +3,40 @@ revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.15' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.15' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
 conflicts = [[
@@ -55,10 +55,10 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform == 'win32'",
 ]
 dependencies = [
-    { name = "numpy", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "opencv-python-headless", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "simsimd", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "stringzilla", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "numpy" },
+    { name = "opencv-python-headless" },
+    { name = "simsimd" },
+    { name = "stringzilla" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c0/64/78d1716dd1496734d58705d68e02a9eadf4c10edd32c3ad641dde949efca/albucore-0.0.23.tar.gz", hash = "sha256:57823982b954913b84a9e2cf71058c4577b02397a62c41885be2d9b295efa8ab", size = 16437, upload-time = "2024-12-24T20:28:47.136Z" }
 wheels = [
@@ -71,28 +71,28 @@ version = "0.0.24"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
 dependencies = [
@@ -117,12 +117,12 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform == 'win32'",
 ]
 dependencies = [
-    { name = "albucore", version = "0.0.23", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "numpy", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "opencv-python-headless", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "pydantic", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "pyyaml", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "scipy", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "albucore", version = "0.0.23", source = { registry = "https://pypi.org/simple" } },
+    { name = "numpy" },
+    { name = "opencv-python-headless" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "scipy" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/04/5a/151344c3ce5a6ee50437b07aa58364ada145d3a7b63e12849068ed0c5265/albumentations-1.4.24.tar.gz", hash = "sha256:cc8874cb0abccc9117aefacbe385c354ac824fa142f46a6c0896d65cec5f8a6d", size = 263557, upload-time = "2024-12-24T21:59:34.587Z" }
 wheels = [
@@ -135,28 +135,28 @@ version = "2.0.8"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
 dependencies = [
@@ -196,7 +196,7 @@ version = "4.13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "idna" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/19/14/2c5dd9f512b66549ae92767a9c7b330ae88e1932ca57876909410251fe13/anyio-4.13.0.tar.gz", hash = "sha256:334b70e641fd2221c1505b3890c69882fe4a2df910cba14d97019b90b24439dc", size = 231622, upload-time = "2026-03-24T12:59:09.671Z" }
 wheels = [
@@ -288,7 +288,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "implementation_name != 'PyPy' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -484,7 +484,7 @@ name = "click"
 version = "8.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9b/98/518d8e5081007684232226f475082b30087d0f585e8457db087298259f49/click-8.4.1.tar.gz", hash = "sha256:918b5633eddf6b41c32d4f454bf0de810065c74e3f7dbf8ee5452f8be88d3e96", size = 353007, upload-time = "2026-05-22T04:08:37.769Z" }
 wheels = [
@@ -617,7 +617,7 @@ wheels = [
 
 [package.optional-dependencies]
 toml = [
-    { name = "tomli", marker = "python_full_version <= '3.11' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "tomli", marker = "python_full_version <= '3.11'" },
 ]
 
 [[package]]
@@ -625,7 +625,7 @@ name = "cryptography"
 version = "50.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cffi", marker = "platform_python_implementation != 'PyPy' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "cffi", marker = "platform_python_implementation != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/de/41/6cbdcf9142d00fe82836fbb51e503e58088575cf7a0fe1dbff6695bf0840/cryptography-50.0.0.tar.gz", hash = "sha256:eeac2acb5a20ed25e0ad6d1df9891a520b78b404266b6d11778f25d5d691a6c9", size = 880201, upload-time = "2026-07-31T14:25:10.11Z" }
 wheels = [
@@ -681,7 +681,7 @@ name = "cuda-bindings"
 version = "12.9.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "(sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "cuda-pathfinder", marker = "(sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a9/2b/ebcbb60aa6dba830474cd360c42e10282f7a343c0a1f58d24fbd3b7c2d77/cuda_bindings-12.9.4-cp311-cp311-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a6a429dc6c13148ff1e27c44f40a3dd23203823e637b87fd0854205195988306", size = 11840604, upload-time = "2025-10-21T14:51:34.565Z" },
@@ -969,12 +969,12 @@ name = "httpx2"
 version = "2.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "anyio", marker = "sys_platform != 'emscripten' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "httpcore2", marker = "sys_platform != 'emscripten' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "anyio", marker = "sys_platform != 'emscripten'" },
+    { name = "httpcore2", marker = "sys_platform != 'emscripten'" },
     { name = "httpx2-jsfetch", marker = "python_full_version >= '3.12' and sys_platform == 'emscripten'" },
     { name = "idna" },
-    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "truststore", marker = "sys_platform != 'emscripten'" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/07/34/15ac43ec1628a2528169ae86189ebdfa59bf7987e75fe3060a858f3c0902/httpx2-2.18.1.tar.gz", hash = "sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6", size = 106142, upload-time = "2026-12-07T12:51:56.39Z" }
 wheels = [
@@ -1375,12 +1375,12 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "python-multipart" },
-    { name = "pywin32", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "sse-starlette" },
     { name = "starlette" },
     { name = "typing-extensions" },
     { name = "typing-inspection" },
-    { name = "uvicorn", marker = "sys_platform != 'emscripten' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "uvicorn", marker = "sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/74/33/32d4dff2c95bb5d897c3ef4c83649a08996b17b58f0a326d2495d4c81179/mcp-2.0.0.tar.gz", hash = "sha256:0f440e735c13ece8bb19bc62cf0b86f4313448432fbb77d35e14034f4e050728", size = 1662284, upload-time = "2026-07-28T13:45:32.346Z" }
 wheels = [
@@ -1415,7 +1415,7 @@ version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ast-serialize" },
-    { name = "librt", marker = "platform_python_implementation != 'PyPy' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "librt", marker = "platform_python_implementation != 'PyPy'" },
     { name = "mypy-extensions" },
     { name = "pathspec" },
     { name = "typing-extensions" },
@@ -1611,7 +1611,7 @@ name = "nvidia-cudnn-cu12"
 version = "9.10.2.21"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas-cu12", marker = "(sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "nvidia-cublas-cu12", marker = "(sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fa/41/e79269ce215c857c935fd86bcfe91a451a584dfc27f1e068f568b9ad1ab7/nvidia_cudnn_cu12-9.10.2.21-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:c9132cc3f8958447b4910a1720036d9eff5928cc3179b0a51fb6d167c6cc87d8", size = 705026878, upload-time = "2025-06-06T21:52:51.348Z" },
@@ -1624,7 +1624,7 @@ name = "nvidia-cufft-cu12"
 version = "11.3.3.83"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink-cu12", marker = "(sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "nvidia-nvjitlink-cu12", marker = "(sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/bc/7771846d3a0272026c416fbb7e5f4c1f146d6d80704534d0b187dd6f4800/nvidia_cufft_cu12-11.3.3.83-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:848ef7224d6305cdb2a4df928759dca7b1201874787083b6e7550dd6765ce69a", size = 193109211, upload-time = "2025-03-07T01:44:56.873Z" },
@@ -1656,9 +1656,9 @@ name = "nvidia-cusolver-cu12"
 version = "11.7.3.90"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas-cu12", marker = "(sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "nvidia-cusparse-cu12", marker = "(sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "nvidia-nvjitlink-cu12", marker = "(sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "nvidia-cublas-cu12", marker = "(sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "nvidia-cusparse-cu12", marker = "(sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "nvidia-nvjitlink-cu12", marker = "(sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c8/32/f7cd6ce8a7690544d084ea21c26e910a97e077c9b7f07bf5de623ee19981/nvidia_cusolver_cu12-11.7.3.90-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:db9ed69dbef9715071232caa9b69c52ac7de3a95773c2db65bdba85916e4e5c0", size = 267229841, upload-time = "2025-03-07T01:46:54.356Z" },
@@ -1671,7 +1671,7 @@ name = "nvidia-cusparse-cu12"
 version = "12.5.8.93"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink-cu12", marker = "(sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "nvidia-nvjitlink-cu12", marker = "(sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo') or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/bc/f7/cd777c4109681367721b00a106f491e0d0d15cfa1fd59672ce580ce42a97/nvidia_cusparse_cu12-12.5.8.93-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9b6c161cb130be1a07a27ea6923df8141f3c295852f4b260c65f18f3e0a091dc", size = 288117129, upload-time = "2025-03-07T01:47:40.407Z" },
@@ -1766,10 +1766,10 @@ mcp = [
     { name = "mcp" },
 ]
 ocr = [
-    { name = "albumentations", version = "1.4.24", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "albumentations", version = "1.4.24", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32'" },
     { name = "albumentations", version = "2.0.8", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
     { name = "paddleocr" },
-    { name = "paddlepaddle", version = "2.6.2", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "paddlepaddle", version = "2.6.2", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32'" },
     { name = "paddlepaddle", version = "3.3.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
     { name = "setuptools" },
 ]
@@ -1926,9 +1926,9 @@ name = "paddleocr"
 version = "2.10.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "albucore", version = "0.0.23", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "albucore", version = "0.0.23", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32'" },
     { name = "albucore", version = "0.0.24", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
-    { name = "albumentations", version = "1.4.24", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "albumentations", version = "1.4.24", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32'" },
     { name = "albumentations", version = "2.0.8", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
     { name = "beautifulsoup4" },
     { name = "cython" },
@@ -1964,24 +1964,16 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform == 'win32'",
 ]
 dependencies = [
-    { name = "astor", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "decorator", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "httpx", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "numpy", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "opt-einsum", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "pillow", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
-    { name = "protobuf", version = "3.20.2", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "astor" },
+    { name = "decorator" },
+    { name = "httpx" },
+    { name = "numpy" },
+    { name = "opt-einsum" },
+    { name = "pillow" },
+    { name = "protobuf", version = "3.20.2", source = { registry = "https://pypi.org/simple" } },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/43/bd/bb62b8c515de1040fcbdb57f00fa3b1bb4cfb1c804fe0780e49fbfb8c461/paddlepaddle-2.6.2-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:931e464db610d0830aa1d37f3a3191fb5356574916935bf19f1bc5939dcb677c", size = 80986685, upload-time = "2024-09-13T09:19:24.115Z" },
-    { url = "https://files.pythonhosted.org/packages/6f/c5/bd124ce2d3df404e85988a46e3efdfc398bd9f55f17fd380a913afdbdb5e/paddlepaddle-2.6.2-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:1aa4c6595655580a6080b120cde002ae032a41fa91e37b747662072da836cf54", size = 65647958, upload-time = "2024-09-13T09:20:58.673Z" },
-    { url = "https://files.pythonhosted.org/packages/54/07/ee0c2dd86c6d813250ac0fb826c9f2c632fff5e67faf0c1ade20a015b005/paddlepaddle-2.6.2-cp311-cp311-manylinux1_x86_64.whl", hash = "sha256:b090db204af19c0b1c187a72a2694faa008c22a4405942e8ea3946eae222be33", size = 125966665, upload-time = "2024-09-13T08:36:37.717Z" },
-    { url = "https://files.pythonhosted.org/packages/90/71/7d0d8ced2d9923b00142a34efe2c387f17fe672ff13b61b0587b9d5f93d1/paddlepaddle-2.6.2-cp311-cp311-manylinux2014_aarch64.whl", hash = "sha256:cab8146d32019c5c06a991d268ea9229907390bf1a727f9d3f984bbd6f4de615", size = 74290105, upload-time = "2024-09-13T08:38:25.535Z" },
     { url = "https://files.pythonhosted.org/packages/ee/bb/60a64e4530d909997b950b1d1a24f57966d6e05a9fc45e596a1dacd300f6/paddlepaddle-2.6.2-cp311-cp311-win_amd64.whl", hash = "sha256:c83b7d3e8c9856ea458533ce1f4ebef928637b4287969576698b52dbad93bd15", size = 81108282, upload-time = "2024-09-13T09:04:00.109Z" },
-    { url = "https://files.pythonhosted.org/packages/13/e8/5757fda9f2e6d91f6a31904658112203c437c1d3823b0b500124f1945f4a/paddlepaddle-2.6.2-cp312-cp312-macosx_10_9_x86_64.whl", hash = "sha256:5c09c12a4c391dcb5c22ff301162ca08f79b6189158732f10d78c5cb0c88352b", size = 81046319, upload-time = "2024-09-13T09:22:51.679Z" },
-    { url = "https://files.pythonhosted.org/packages/51/3b/122b587ef359345bc8531dff888bcea6f67e4dc60e760c31b845c7a0f0cc/paddlepaddle-2.6.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:bb0386dd4699b91253802b0368c10c01c6003c20e2b8040b7c59ad69a0db24c8", size = 65677544, upload-time = "2024-09-13T11:03:19.999Z" },
-    { url = "https://files.pythonhosted.org/packages/28/48/c8e0eba08eb7efff4ca41f443ee37d6e763a942a62d5397b3471d3964de5/paddlepaddle-2.6.2-cp312-cp312-manylinux1_x86_64.whl", hash = "sha256:1aab2186d24402060f690a850acb21e014282b01882bcc1442f5f387dd012a50", size = 125948725, upload-time = "2024-09-13T08:41:27.54Z" },
-    { url = "https://files.pythonhosted.org/packages/5b/c9/f1b04fa7d9f9b44d31edf6e115bd52945a3ccedc87d54a025afc0a9aecef/paddlepaddle-2.6.2-cp312-cp312-manylinux2014_aarch64.whl", hash = "sha256:8f1d922d0afad50352150f6caaf8781cb9850734ef5f15e96347be048fd46741", size = 74273370, upload-time = "2024-09-13T08:43:21.805Z" },
     { url = "https://files.pythonhosted.org/packages/75/60/74f9267fa1e3ddcfd6365de887d488eadbe4d7e8e27a9c9c5b330d882151/paddlepaddle-2.6.2-cp312-cp312-win_amd64.whl", hash = "sha256:f90efb319603883ded4210c72f2415ccd9d0b4290ad78d6cf0a2fc67c84661b0", size = 81105769, upload-time = "2024-09-13T09:05:52.133Z" },
 ]
 
@@ -1991,28 +1983,28 @@ version = "3.3.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
 dependencies = [
@@ -2186,28 +2178,28 @@ version = "7.35.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/60/fd/5b1491d9e4b586d621c54f4c36b888714164b6875f8d6afa3f9072906a51/protobuf-7.35.0.tar.gz", hash = "sha256:a2efd84605f41e559f1881b0912b44099d0a2ac9bf46b3474823f10fb393b0e6", size = 458677, upload-time = "2026-05-19T23:02:29.197Z" }
@@ -2452,7 +2444,7 @@ name = "pytest"
 version = "9.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "iniconfig" },
     { name = "packaging" },
     { name = "pluggy" },
@@ -2684,7 +2676,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
     { name = "rpds-py" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/22/f5/df4e9027acead3ecc63e50fe1e36aca1523e1719559c499951bb4b53188f/referencing-0.37.0.tar.gz", hash = "sha256:44aefc3142c5b842538163acb373e24cce6632bd54bdb01b21ad5863489f50d8", size = 78036, upload-time = "2025-10-13T15:30:48.871Z" }
 wheels = [
@@ -2991,7 +2983,7 @@ dependencies = [
     { name = "packaging" },
     { name = "pillow" },
     { name = "scipy" },
-    { name = "tifffile", version = "2026.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "tifffile", version = "2026.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "tifffile", version = "2026.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a1/b4/2528bb43c67d48053a7a649a9666432dc307d66ba02e3a6d5c40f46655df/scikit_image-0.26.0.tar.gz", hash = "sha256:f5f970ab04efad85c24714321fcc91613fcb64ef2a892a13167df2f3e59199fa", size = 22729739, upload-time = "2025-12-20T17:12:21.824Z" }
@@ -3275,7 +3267,7 @@ version = "1.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/25/44/ec35f1b6e83094b997da438a02c8c9b0ade2b1e84cfc48bd4656780760a6/starlette-1.2.1.tar.gz", hash = "sha256:9b9b5ebb992e67d6093741e63c2f59e4f6fff986f81163c087867bd7b924b3f6", size = 2701854, upload-time = "2026-05-31T01:07:51.847Z" }
 wheels = [
@@ -3362,23 +3354,23 @@ version = "1.14.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
@@ -3415,7 +3407,7 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
 dependencies = [
-    { name = "numpy", marker = "python_full_version < '3.12' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "numpy" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c5/cb/2f6d79c7576e22c116352a801f4c3c8ace5957e9aced862012430b62e14f/tifffile-2026.3.3.tar.gz", hash = "sha256:d9a1266bed6f2ee1dd0abde2018a38b4f8b2935cb843df381d70ac4eac5458b7", size = 388745, upload-time = "2026-03-03T19:14:38.134Z" }
 wheels = [
@@ -3428,31 +3420,31 @@ version = "2026.6.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.15' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'linux' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.15' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.15' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
 dependencies = [
@@ -3555,18 +3547,18 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
@@ -3720,18 +3712,18 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
-    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.15' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
+    "python_full_version < '3.12' and sys_platform == 'darwin' and extra != 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-15-ocr-yolo-engine-yolo' and extra != 'extra-15-ocr-yolo-engine-yolo-cpu'",
 ]
@@ -3808,7 +3800,7 @@ name = "tqdm"
 version = "4.67.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/09/a9/6ba95a270c6f1fbcd8dac228323f2777d886cb206987444e4bce66338dd4/tqdm-4.67.3.tar.gz", hash = "sha256:7d825f03f89244ef73f1d4ce193cb1774a8179fd96f31d7e1dcde62092b960bb", size = 169598, upload-time = "2026-02-03T17:35:53.048Z" }
 wheels = [
@@ -3949,7 +3941,7 @@ wheels = [
 
 [package.optional-dependencies]
 standard = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-15-ocr-yolo-engine-yolo' and extra == 'extra-15-ocr-yolo-engine-yolo-cpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "httptools" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
