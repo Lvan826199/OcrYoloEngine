@@ -31,6 +31,11 @@ from ocr_yolo_engine.settings import Settings
 from tests.conftest import build_context
 from tests.fixtures import standin_paddleocr
 from tests.fixtures.standin_paddleocr import DOWNLOAD_FAILURE
+from tests.fixtures.standin_yolo_world import (
+    ENCODER_DOWNLOAD_FAILURE,
+    ENCODER_DOWNLOAD_REASON,
+    YoloWorldStandIn,
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -243,6 +248,37 @@ def test_an_engine_that_cannot_be_loaded_stops_the_preload_with_the_reason(monke
     message = str(caught.value)
     assert "文字识别" in message and "MODEL_LOAD_FAILED" in message
     assert DOWNLOAD_FAILURE in message  # 原因要在这一句里:启动时看到的只有它
+
+
+def test_a_text_encoder_that_cannot_be_loaded_stops_the_preload_with_the_reason():
+    """开放词汇模型的文字编码器加载不了(第一次用要联网下载约 350 MB,机器不能联网):
+    预加载报出是哪个模型、什么原因。改之前这里抛出的是下载那一步的原始异常,
+    `ocr-yolo serve` 因此打印几十行调用栈。"""
+
+    class _CannotBuild(YoloWorldStandIn):
+        def __init__(self) -> None:
+            super().__init__()
+            self.model.fail_build = ENCODER_DOWNLOAD_FAILURE
+
+    settings = Settings(api_keys=[], preload_models=["world"])
+    ctx = build_context(settings)
+    registry = ModelRegistry(
+        {"world": _world("world", ["boss"])}, loader_fn=lambda spec: _CannotBuild(), cache_size=1
+    )
+    ctx.registry = registry
+    ctx.recognizers["yolo_world"] = YoloWorldRecognizer(registry=registry)
+    said: list[str] = []
+    try:
+        with pytest.raises(PreloadError) as caught:
+            preload(ctx, said.append)
+    finally:
+        ctx.close()
+
+    lines = str(caught.value).splitlines()
+    assert lines[0].startswith("模型 world 加载不了(MODEL_LOAD_FAILED):")
+    assert "文字编码器" in lines[0]
+    assert f"  原因:{ENCODER_DOWNLOAD_REASON}" in lines
+    assert said == ["预加载模型 world……"]
 
 
 # ---------------------------------------------------------------------------

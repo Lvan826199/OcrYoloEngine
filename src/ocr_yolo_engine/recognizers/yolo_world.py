@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import gc
 import inspect
+from pathlib import Path
 from typing import Any, Protocol
 
 import numpy as np
 
 from ocr_yolo_engine.console import keep_output_encoding
-from ocr_yolo_engine.errors import EngineError, ErrorCode
+from ocr_yolo_engine.errors import EngineError, ErrorCode, brief_reason
 from ocr_yolo_engine.models.registry import ModelSpec
 from ocr_yolo_engine.recognizers.base import InferContext, RawDetection, Recognizer, rgb_to_bgr
 from ocr_yolo_engine.recognizers.yolo import boxes_to_numpy, read_weights
@@ -51,6 +52,32 @@ def _keeps_encoder_on_request(inner: Any) -> bool:
         return False
 
 
+def _encoder_dir() -> str | None:
+    """ultralytics 放文字编码器的目录(它的设置项 weights_dir 下的 clip);问不到就不说。"""
+    try:
+        from ultralytics.utils import SETTINGS
+
+        return str((Path(SETTINGS["weights_dir"]) / "clip").resolve())
+    except Exception:  # noqa: BLE001 - 只是给错误信息多带一条线索,问不到不能再添一个错
+        return None
+
+
+def _encoder_load_error(exc: Exception) -> EngineError:
+    """文字编码器建不出来。最常见的原因是第一次用时没能下载下来(离线、网络不通),所以把这件事
+    说在前面,并说出文件该放在哪——那个目录由 ultralytics 的设置决定,操作的人未必知道。"""
+    where = _encoder_dir()
+    details: dict[str, Any] = {"method": "yolo_world", "reason": brief_reason(exc)}
+    if where:
+        details["dir"] = where
+    put_it = f"拷到这个目录:{where}" if where else "拷到 ultralytics 权重目录的 clip 下"
+    return EngineError(
+        ErrorCode.MODEL_LOAD_FAILED,
+        "开放词汇检测的文字编码器加载失败。第一次使用要联网下载(约 350 MB);"
+        f"不能联网的机器,从能联网的机器上把 ViT-B-32.pt {put_it}",
+        details=details,
+    )
+
+
 def apply_prompts(model: Any, prompts: list[str]) -> None:
     """把提示词设到开放词汇模型上;文字编码器加载一次,留着给下一次换提示词用。
 
@@ -68,6 +95,9 @@ def apply_prompts(model: Any, prompts: list[str]) -> None:
     1.0~1.5 GB 之间来回,换完回收一次则稳定在 1.03 GB(60 毫秒)。
 
     内层接口对不上(模型对象不是这个结构,或者将来的版本改了)时退回公开接口:慢,但结果一样。
+
+    编码器建不出来时抛 MODEL_LOAD_FAILED(不记住,原因消除后下次照常加载);编码器已经在了、
+    是别的地方出错,原样抛出。
     """
     inner: Any = getattr(model, "model", None)
     if not _keeps_encoder_on_request(inner):
@@ -78,6 +108,10 @@ def apply_prompts(model: Any, prompts: list[str]) -> None:
         inner.clip_model = kept[0]
     try:
         inner.set_classes(list(prompts), cache_clip_model=True)
+    except Exception as exc:
+        if getattr(inner, "clip_model", None) is None:
+            raise _encoder_load_error(exc) from exc
+        raise
     finally:
         encoder = getattr(inner, "clip_model", None)
         if encoder is not None:

@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pytest
 
@@ -510,6 +512,123 @@ def test_yolo_world_prompt_switch_reuses_the_text_encoder_real(monkeypatch):
     registry.unload("world")
     gc.collect()
     assert encoder() is None, "模型卸载之后,文字编码器还被什么东西拿着"
+
+
+def test_yolo_world_text_encoder_that_cannot_be_loaded_real(tmp_path):
+    """不能联网、文字编码器又没下载过的机器上用开放词汇模型(真实服务、真实模型):
+
+    - 启动时预加载点了这个模型:服务不启动,退出码 2,几行说明(改之前是几十行调用栈、退出码 1);
+    - 不预加载:请求返回 500 MODEL_LOAD_FAILED,带原因和文件该放的目录(改之前是含糊的 INTERNAL);
+    - 把编码器文件拷到它说的那个目录之后,不用重启,下一个请求成功。
+
+    「不能联网」用把服务进程的代理指到一个不通的端口来模拟。服务进程的权重目录经 ultralytics
+    自己的设置指到一个空目录——否则它用的是这台机器上早就下载好的那一份,看不到加载不了的情形。
+    """
+    pytest.importorskip("ultralytics")
+    import base64
+    import json
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from ultralytics.utils import SETTINGS
+
+    from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
+    from ocr_yolo_engine.recognizers.yolo import load_model_for_spec
+    from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
+    from tests.fixtures.http_service import FIXTURES, ServiceProcess
+
+    # 权重与编码器都要先在这台机器上有一份(没有就在这里下载):服务进程不能联网,下不了
+    weights = Path("yolov8s-worldv2.pt").resolve()
+    encoder = Path(SETTINGS["weights_dir"]).resolve() / "clip" / "ViT-B-32.pt"
+    img, _ = _game_fixture("game_race")
+    if not (weights.is_file() and encoder.is_file()):
+        spec = ModelSpec(name="world", path=str(weights), version="v2", kind="yolo_world")
+        registry = ModelRegistry({"world": spec}, loader_fn=load_model_for_spec, cache_size=1)
+        try:
+            YoloWorldRecognizer(registry=registry).infer(
+                _to_rgb(img), InferContext(conf_threshold=0.25, model="world", classes=["person"])
+            )
+        except Exception as exc:  # noqa: BLE001 - 权重/CLIP 下载失败时优雅跳过
+            pytest.skip(f"无法获取 yolov8s-worldv2 权重或 CLIP 编码器:{exc}")
+    assert encoder.is_file(), f"编码器不在预期的位置:{encoder}"
+
+    # 服务进程用一份单独的 ultralytics 设置,权重目录指到空目录
+    service_weights = tmp_path / "service weights"
+    settings_dir = tmp_path / "ultralytics settings"
+    settings_dir.mkdir()
+    set_weights_dir = (
+        "import sys; from ultralytics import settings as s; s.update(weights_dir=sys.argv[1])"
+    )
+    configured = subprocess.run(
+        [sys.executable, "-c", set_weights_dir, str(service_weights)],
+        env=os.environ | {"YOLO_CONFIG_DIR": str(settings_dir)},
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
+    assert configured.returncode == 0, configured.stderr.decode("utf-8", "replace")[-1000:]
+
+    (tmp_path / "world_models.yaml").write_text(
+        f"models:\n  world:\n    path: {json.dumps(str(weights))}\n    version: v2\n"
+        "    kind: yolo_world\n    default_classes: [person, car]\n",
+        encoding="utf-8",
+    )
+    unreachable = "http://127.0.0.1:9"  # 没有东西在听的端口:任何联网都立刻失败
+    env = {
+        "PYTHONIOENCODING": "utf-8",  # 下面要按原文找说明;Windows 上重定向的输出默认不是 UTF-8
+        "OYE_MODELS_CONFIG_PATH": str(tmp_path / "world_models.yaml"),
+        "YOLO_CONFIG_DIR": str(settings_dir),
+        "HTTP_PROXY": unreachable,
+        "HTTPS_PROXY": unreachable,
+        "ALL_PROXY": unreachable,
+    }
+    if os.name != "nt":  # 环境变量名区分大小写的系统上,小写的优先
+        env |= {"http_proxy": unreachable, "https_proxy": unreachable, "all_proxy": unreachable}
+    expected_dir = (service_weights / "clip").resolve()
+
+    # ---- 启动时预加载:起不来,几行说明 ----
+    (tmp_path / "preload").mkdir()
+    service = ServiceProcess(tmp_path / "preload", env | {"OYE_PRELOAD_MODELS": '["world"]'})
+    try:
+        code = service.proc.wait(300)
+        said = service.log_text()
+    finally:
+        service.stop()
+    assert code == 2, said[-2000:]
+    assert "Traceback" not in said, said[-2000:]
+    assert "浏览器打开" not in said
+    assert "预加载失败,无法启动" in said
+    assert "模型 world 加载不了(MODEL_LOAD_FAILED)" in said
+    assert "文字编码器" in said and str(expected_dir) in said
+    assert "原因:URLError" in said
+
+    # ---- 不预加载:请求得到说得清楚的错误;把文件放到它说的目录,不重启就好 ----
+    (tmp_path / "serve").mkdir()
+    service = ServiceProcess(tmp_path / "serve", env)
+    request = {
+        "image": {"base64": base64.b64encode((FIXTURES / "game_race.jpg").read_bytes()).decode()},
+        "model": "world",
+        "classes": ["person", "car"],
+    }
+    try:
+        service.wait_ready(timeout_s=120)
+        status, body = service.request("POST", "/v1/detect/open", request, timeout=120)
+        assert (status, body["error_code"]) == (500, "MODEL_LOAD_FAILED"), body
+        assert "文字编码器" in body["message"]
+        assert body["details"]["method"] == "yolo_world"
+        assert body["details"]["reason"].startswith("URLError")
+        assert Path(body["details"]["dir"]) == expected_dir
+
+        expected_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(encoder, expected_dir / encoder.name)
+        status, body = service.request("POST", "/v1/detect/open", request, timeout=120)
+        assert status == 200, body
+        labels = [d["label"] for d in body["method_results"]["yolo_world"]["detections"]]
+        assert "person" in labels, labels
+    finally:
+        service.stop()
 
 
 def test_yolo_world_concurrent_prompts_real():

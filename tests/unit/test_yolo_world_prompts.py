@@ -1,89 +1,39 @@
-"""开放词汇识别器怎么把提示词设到模型上:文字编码器加载一次,留着复用。
+"""开放词汇识别器怎么把提示词设到模型上:文字编码器加载一次,留着复用;加载不了时说清楚。
 
 ultralytics 8.4.251 的 `YOLOWorld.set_classes` 每次都从磁盘重新加载文字编码器(约 350 MB 的 CLIP):
 真实模型上实测每换一组提示词 3.1 秒。项目此前锁定的 8.4.60 是加载一次、留在模型里,0.25 秒。
 识别器因此直接调内层模型的 `set_classes(…, cache_clip_model=True)`,编码器由它自己留着。
 
-替身说明:默认环境不装 ultralytics。这里的替身照着 8.4.251 的两层结构写(外层 YOLOWorld、内层
-WorldModel),只模仿与本题有关的三件事——都是在真实模型上逐条试出来的:
-- 内层没被要求留着编码器时,每次都新建一个;
-- 换了提示词必须重建 predictor 才生效(它用的是重建那一刻拷贝的模型;只改提示词不重建,
-  检出的还是上一组提示词的结果);
-- 重建 predictor 时编码器要是还挂在内层模型上,会被一起拷贝(实测每次多 0.25 秒)。
-被测的识别器是真实的。真实模型上的兜底(编码器只建一次、检出与公开接口逐项一致)见 tests/smoke/
-的 test_yolo_world_prompt_switch_reuses_the_text_encoder_real。
+替身说明:默认环境不装 ultralytics,模型对象用 tests/fixtures/standin_yolo_world 顶替(照 8.4.251 的
+两层结构写,模仿了哪几件事见那个文件)。被测的识别器与模型注册表是真实的。真实模型上的兜底见
+tests/smoke/ 的 test_yolo_world_prompt_switch_reuses_the_text_encoder_real 与
+test_yolo_world_text_encoder_that_cannot_be_loaded_real。
 """
 
 from __future__ import annotations
 
 import gc
-import weakref
 from typing import Any
 
 import numpy as np
+import pytest
 
+from ocr_yolo_engine.errors import EngineError, ErrorCode
 from ocr_yolo_engine.models.registry import ModelRegistry, ModelSpec
 from ocr_yolo_engine.recognizers.base import InferContext
 from ocr_yolo_engine.recognizers.yolo_world import YoloWorldRecognizer
+from tests.fixtures.standin_yolo_world import (
+    ENCODER_DOWNLOAD_FAILURE,
+    ENCODER_DOWNLOAD_REASON,
+    WorldModelStandIn,
+    YoloWorldStandIn,
+)
 
 _IMAGE = np.zeros((32, 32, 3), dtype=np.uint8)
 
 
-class _TextEncoder:
-    """顶替文字编码器(真实的是约 350 MB 的 CLIP,从磁盘加载一次约 2.9 秒)。"""
-
-
-class _WorldModel:
-    """顶替内层的 WorldModel。"""
-
-    def __init__(self) -> None:
-        self.encoders_built = 0
-        self.live: weakref.WeakSet[_TextEncoder] = weakref.WeakSet()  # 还没被释放的编码器
-        self.prompts: list[str] = []
-        self.names: list[str] = []
-
-    def set_classes(self, text: list[str], batch: int = 80, cache_clip_model: bool = False) -> None:
-        if cache_clip_model:
-            if getattr(self, "clip_model", None) is None:
-                self.clip_model = self._build()
-        else:
-            self._build()  # 用完就丢
-        self.prompts = list(text)
-
-    def _build(self) -> _TextEncoder:
-        self.encoders_built += 1
-        encoder = _TextEncoder()
-        self.live.add(encoder)
-        return encoder
-
-
-class _YoloWorld:
-    """顶替外层的 YOLOWorld:公开的 set_classes 不让内层留编码器,设完重置 predictor。"""
-
-    def __init__(self) -> None:
-        self.model: Any = _WorldModel()
-        self.predictor: dict[str, Any] | None = None
-        # 每次推理记一条:(实际生效的提示词, 这次重建 predictor 时内层模型上是否挂着编码器)
-        self.predicted: list[tuple[list[str], bool]] = []
-        self.public_calls = 0
-
-    def set_classes(self, classes: list[str]) -> None:
-        self.public_calls += 1
-        self.model.set_classes(classes)
-        self.model.names = list(classes)
-        self.predictor = None
-
-    def predict(self, image: np.ndarray, conf: float, verbose: bool) -> list[Any]:
-        copied_encoder = False
-        if self.predictor is None:
-            copied_encoder = getattr(self.model, "clip_model", None) is not None
-            self.predictor = {"prompts": list(self.model.prompts)}
-        self.predicted.append((self.predictor["prompts"], copied_encoder))
-        return []
-
-
 def _setup(
-    default_classes: tuple[str, ...] = (), model_type: type = _YoloWorld
+    default_classes: tuple[str, ...] = (), model_type: type = YoloWorldStandIn
 ) -> tuple[ModelRegistry, YoloWorldRecognizer, list[Any]]:
     """真实的注册表与识别器,登记一个开放词汇模型 world;返回它们和「加载出来的模型对象」清单。"""
     loaded: list[Any] = []
@@ -194,7 +144,7 @@ class _InnerWithoutTheSwitch:
         self.prompts = list(text)
 
 
-class _YoloWorldWithOtherInner(_YoloWorld):
+class _YoloWorldWithOtherInner(YoloWorldStandIn):
     def __init__(self) -> None:
         super().__init__()
         self.model = _InnerWithoutTheSwitch()
@@ -209,3 +159,68 @@ def test_an_inner_model_without_the_switch_falls_back_to_the_public_call():
 
     assert loaded[0].public_calls == 2
     assert [used for used, _ in loaded[0].predicted] == [["kart"], ["tree"]]
+
+
+# ---------------------------------------------------------------------------
+# 文字编码器加载不了
+# ---------------------------------------------------------------------------
+
+
+def test_an_encoder_that_cannot_be_built_is_reported_as_model_load_failed():
+    """编码器建不出来(最常见:第一次用要联网下载,而机器不能联网):说清楚是什么、为什么。
+    改之前调用方收到的是一个含糊的 INTERNAL「服务内部错误」。"""
+    registry, recognizer, loaded = _setup()
+    model = registry.get("world")  # 先让注册表把模型对象加载出来,好在它上面布置故障
+    model.model.fail_build = ENCODER_DOWNLOAD_FAILURE
+
+    with pytest.raises(EngineError) as caught:
+        _ask(recognizer, "kart")
+
+    assert caught.value.code is ErrorCode.MODEL_LOAD_FAILED
+    assert "文字编码器" in caught.value.message
+    assert caught.value.details["method"] == "yolo_world"
+    assert caught.value.details["reason"] == ENCODER_DOWNLOAD_REASON
+    assert caught.value.__cause__ is ENCODER_DOWNLOAD_FAILURE  # 原始异常留着,日志里有完整的调用栈
+    assert loaded == [model]  # 权重没有因此重新读
+
+
+def test_building_the_encoder_is_tried_again_once_the_cause_is_gone():
+    """失败不记住:原因消除之后(文件拷过来了、网络通了),下一个请求照常加载,不用重启。"""
+    registry, recognizer, _ = _setup()
+    model = registry.get("world")
+    model.model.fail_build = ENCODER_DOWNLOAD_FAILURE
+    with pytest.raises(EngineError):
+        _ask(recognizer, "kart")
+
+    model.model.fail_build = None
+    _ask(recognizer, "kart")
+
+    assert [used for used, _ in model.predicted] == [["kart"]]
+    assert model.model.encoders_built == 1
+
+
+class _WorldModelThatFailsOnOnePrompt(WorldModelStandIn):
+    """编码器建得出来,但处理某个提示词时出错。"""
+
+    def set_classes(self, text: list[str], batch: int = 80, cache_clip_model: bool = False) -> None:
+        super().set_classes(text, batch, cache_clip_model)
+        if "boom" in text:
+            raise RuntimeError("处理提示词时出错")
+
+
+class _YoloWorldThatFailsOnOnePrompt(YoloWorldStandIn):
+    def __init__(self) -> None:
+        super().__init__()
+        self.model = _WorldModelThatFailsOnOnePrompt()
+
+
+def test_a_failure_after_the_encoder_is_built_is_not_called_a_load_failure():
+    """编码器已经在了、是别的地方出错:原样抛出,不说成「模型加载失败」;编码器照样留着。"""
+    _, recognizer, loaded = _setup(model_type=_YoloWorldThatFailsOnOnePrompt)
+
+    with pytest.raises(RuntimeError, match="处理提示词时出错"):
+        _ask(recognizer, "boom")
+    _ask(recognizer, "kart")
+
+    assert loaded[0].model.encoders_built == 1
+    assert [used for used, _ in loaded[0].predicted] == [["kart"]]
