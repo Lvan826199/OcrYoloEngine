@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal, get_args, get_origin
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Device = Literal["auto", "cpu", "cuda"]
@@ -74,3 +75,77 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+_ENV_PREFIX = "OYE_"
+# pydantic-settings 说「这一项的值不是 JSON」时的原话(2.2 ~ 2.14 都是这个格式)
+_UNPARSABLE = re.compile(r'field "(?P<field>\w+)" from source "(?P<source>\w+)"')
+_SOURCES = {"EnvSettingsSource": "环境变量", "DotEnvSettingsSource": ".env 文件"}
+_LIST_SHAPE = '["a", "b"]'
+_DICT_SHAPE = '{"key": "名字"}'
+
+
+def bad_settings_report() -> str | None:
+    """配置项(环境变量、启动目录下的 .env)读不出来时,给操作的人看的说明;没问题返回 None。
+
+    只有一处问题时第一行就是它;有几处时每处一行(各缩进两格,第一行为空)。
+    不带写错的值,字典的键也不带:OYE_API_KEYS / OYE_API_KEY_NAMES 里放的是密钥,而 pydantic
+    自己的报错里有 `input_value=…` 和 `api_key_names.<键>`。
+    """
+    try:
+        Settings()
+    except ValidationError as exc:
+        problems = list(dict.fromkeys(_invalid(error) for error in exc.errors()))
+        body = problems[0] if len(problems) == 1 else "".join(f"\n  {p}" for p in problems)
+        # 这类错误里看不出值是从哪读来的,把两个来源都说出来
+        return f"{body}\n  (配置项写在环境变量里,或者启动目录下的 .env 文件里)"
+    except ValueError as exc:
+        # pydantic-settings 的 SettingsError:列表 / 字典类型的配置项要写成 JSON,写的不是。
+        # 它在各版本里导出的位置不一样(2.2 在 sources 里,2.14 在顶层),共同点是 ValueError 的子类。
+        return _unparsable(str(exc))
+    return None
+
+
+def _annotation(field: str) -> Any:
+    info = Settings.model_fields.get(field)
+    return info.annotation if info is not None else None
+
+
+def _unparsable(message: str) -> str:
+    found = _UNPARSABLE.search(message)
+    if found is None or found["field"] not in Settings.model_fields:
+        return "有一个列表或字典类型的配置项不是合法的 JSON"
+    field = found["field"]
+    where = _SOURCES.get(found["source"])
+    shape = (
+        f"列表要写成 {_LIST_SHAPE} 这样"
+        if get_origin(_annotation(field)) is list
+        else f"要写成 {_DICT_SHAPE} 这样"
+    )
+    source = f"({where})" if where else ""
+    return f"{_ENV_PREFIX}{field.upper()}{source}的值不是合法的 JSON:{shape}"
+
+
+def _invalid(error: Any) -> str:
+    """pydantic 的一条校验错误 → 一句话。只用它的种类与约束,不用它带的输入值。"""
+    loc = error["loc"]
+    field = str(loc[0]) if loc else ""
+    limits = error.get("ctx") or {}
+    kind = error["type"]
+    if kind == "literal_error" and get_origin(_annotation(field)) is Literal:
+        what = f"只能是 {'、'.join(str(choice) for choice in get_args(_annotation(field)))} 之一"
+    else:
+        what = {
+            "int_parsing": "要填整数",
+            "float_parsing": "要填数字",
+            "bool_parsing": "要填 true 或 false",
+            "string_type": "要填字符串",
+            "list_type": f"要写成 JSON 列表:{_LIST_SHAPE} 这样",
+            "dict_type": f"要写成 JSON 对象:{_DICT_SHAPE} 这样",
+            "greater_than_equal": f"不能小于 {limits.get('ge')}",
+            "greater_than": f"要大于 {limits.get('gt')}",
+            "less_than_equal": f"不能大于 {limits.get('le')}",
+            "less_than": f"要小于 {limits.get('lt')}",
+        }.get(kind, str(error["msg"]))  # 没列到的种类用 pydantic 的原话(里面不带值)
+    name = f"{_ENV_PREFIX}{field.upper()}"
+    return f"{name} 里的每一项都{what}" if len(loc) > 1 else f"{name} {what}"

@@ -2,6 +2,7 @@ import socket
 
 import pytest
 
+from ocr_yolo_engine import cli
 from ocr_yolo_engine.cli import _find_free_port, build_parser
 
 
@@ -185,5 +186,137 @@ def test_damaged_managed_template_registry_stops_startup_with_one_clear_line(tmp
     assert done.returncode == 2, done.stdout + done.stderr
     assert "配置有误,无法启动:托管模板的登记表损坏:模板 icon 缺少 path" in done.stderr
     assert str(managed / "registry.yaml") in done.stderr
+    assert "Traceback" not in done.stderr
+    assert done.stdout == ""
+
+
+# ---------------------------------------------------------------------------
+# 配置项(环境变量 / .env)写错:一句话说清楚是哪一项、该怎么写
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "expected"),
+    [
+        # 列表 / 字典类型的配置项要写成 JSON:最容易写错的一类
+        (
+            "OYE_PRELOAD_MODELS",
+            "game_a",
+            'OYE_PRELOAD_MODELS(环境变量)的值不是合法的 JSON:列表要写成 ["a", "b"] 这样',
+        ),
+        (
+            "OYE_API_KEY_NAMES",
+            "k1=agent-01",
+            'OYE_API_KEY_NAMES(环境变量)的值不是合法的 JSON:要写成 {"key": "名字"} 这样',
+        ),
+        ("OYE_API_KEYS", '"only-one"', 'OYE_API_KEYS 要写成 JSON 列表:["a", "b"] 这样'),
+        ("OYE_MAX_WORKERS", "abc", "OYE_MAX_WORKERS 要填整数"),
+        ("OYE_MAX_WORKERS", "0", "OYE_MAX_WORKERS 不能小于 1"),
+        ("OYE_REQUEST_TIMEOUT_S", "0", "OYE_REQUEST_TIMEOUT_S 要大于 0"),
+        ("OYE_DEFAULT_CONF_THRESHOLD", "1.5", "OYE_DEFAULT_CONF_THRESHOLD 不能大于 1.0"),
+        ("OYE_DEFAULT_CONF_THRESHOLD", "high", "OYE_DEFAULT_CONF_THRESHOLD 要填数字"),
+        ("OYE_DEVICE", "gpu", "OYE_DEVICE 只能是 auto、cpu、cuda 之一"),
+        ("OYE_PRELOAD_OCR", "maybe", "OYE_PRELOAD_OCR 要填 true 或 false"),
+    ],
+)
+def test_a_bad_setting_is_explained_in_one_line(
+    monkeypatch, tmp_path, capsys, name, value, expected
+):
+    """配置项写错:说清楚是哪一项、该怎么写。改之前是一屏调用栈(实测 46 行),要从里面
+    自己找出是哪个环境变量。"""
+    monkeypatch.chdir(tmp_path)  # 不受开发机上 .env 的影响
+    monkeypatch.setenv(name, value)
+
+    assert cli.main(["serve"]) == 2
+
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert said.err.splitlines()[0] == f"配置项有误,无法启动:{expected}"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("OYE_API_KEYS", "sk-live-0123456789"),  # 不是 JSON
+        ("OYE_API_KEYS", '["sk-live-0123456789", 7]'),  # 有一项不是字符串
+        ("OYE_API_KEYS", '"sk-live-0123456789"'),  # 是 JSON,但不是列表
+        ("OYE_API_KEY_NAMES", '{"sk-live-0123456789": 5}'),  # 名字不是字符串
+    ],
+)
+def test_the_explanation_never_repeats_what_was_written(monkeypatch, tmp_path, capsys, name, value):
+    """说明里不带写错的值,字典的键也不带:这两项里放的是密钥。改之前后两种写法会让密钥
+    进启动日志(实测):pydantic 的报错里有 `input_value='<写的值>'` 和 `api_key_names.<键>`。"""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(name, value)
+
+    assert cli.main(["serve"]) == 2
+
+    said = capsys.readouterr().err
+    assert said.startswith(f"配置项有误,无法启动:{name}")
+    assert "sk-live-0123456789" not in said
+
+
+def test_several_bad_settings_are_all_listed(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OYE_MAX_WORKERS", "abc")
+    monkeypatch.setenv("OYE_MAX_QUEUE", "-3")
+
+    assert cli.main(["serve"]) == 2
+
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0] == "配置项有误,无法启动:"
+    assert lines[1:3] == ["  OYE_MAX_WORKERS 要填整数", "  OYE_MAX_QUEUE 不能小于 0"]
+
+
+def test_a_bad_setting_in_the_dotenv_file_says_where_it_is(monkeypatch, tmp_path, capsys):
+    """配置项也可以写在启动目录的 .env 里:写错的是那里的,就说是那里。"""
+    (tmp_path / ".env").write_text("OYE_ALLOWED_PATH_ROOTS=/data\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert cli.main(["serve"]) == 2
+
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "配置项有误,无法启动:OYE_ALLOWED_PATH_ROOTS(.env 文件)的值不是合法的 JSON:"
+        '列表要写成 ["a", "b"] 这样'
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["serve", "--port", "18992"],
+        ["infer", "tests/fixtures/golden_scene.png", "--methods", "template", "--templates", "x"],
+        ["mcp"],
+    ],
+)
+def test_a_bad_setting_stops_every_command_without_a_traceback(command):
+    """真的运行三个命令:都不启动,退出码 2,标准输出不出东西(mcp 的标准输出是协议通道)。"""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join([str(root / "src"), os.environ.get("PYTHONPATH", "")]),
+        "PYTHONIOENCODING": "utf-8",
+        "OYE_PRELOAD_MODELS": "game_a",
+    }
+
+    done = subprocess.run(
+        [sys.executable, "-m", "ocr_yolo_engine.cli", *command],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        cwd=root,
+        timeout=120,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert done.stderr.startswith("配置项有误,无法启动:OYE_PRELOAD_MODELS(环境变量)")
     assert "Traceback" not in done.stderr
     assert done.stdout == ""

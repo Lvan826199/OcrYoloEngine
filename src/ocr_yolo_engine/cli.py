@@ -264,9 +264,27 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report_bad_settings() -> bool:
+    """配置项(环境变量 / .env)写错时说清楚是哪一项、该怎么写,返回 True;没问题返回 False。
+
+    三个命令都要读配置项,所以在分发之前先看一遍:否则是 pydantic 的一屏调用栈,要从里面自己
+    找出是哪个环境变量,而且它会把写错的值(可能是密钥)原样打出来。走标准错误:mcp 的标准输出
+    是协议通道。
+    """
+    from ocr_yolo_engine.settings import bad_settings_report
+
+    report = bad_settings_report()
+    if report is None:
+        return False
+    print(f"配置项有误,无法启动:{report}", file=sys.stderr)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     make_stdout_safe()  # 帮助与提示都是中文:输出编码写不出时转义,不能因此崩掉
     args = build_parser().parse_args(argv if argv is not None else sys.argv[1:])
+    if _report_bad_settings():
+        return 2
     try:
         if args.command == "serve":
             return _cmd_serve(args)

@@ -410,6 +410,16 @@
 - **修法**:`OcrRecognizer._ensure_engine` 把构造引擎时的异常统一答复成 `MODEL_LOAD_FAILED`,`details` 是 `{"method": "ocr", "reason": 一句话原因}`,消息说明模型下到哪、离线环境怎么办;原始异常挂在 `__cause__` 上,服务照旧把完整的调用栈记一次日志。失败不记下来,原因消除之后下一次请求照常加载。工作进程里出的同一个错原样传回服务进程,两种模式的答复相同。「一句话原因」提成公共函数 `errors.brief_reason`,读 YOLO 权重的地方同用。
 - **验证**:默认用例 3 条(`test_ocr_engine_options.py`;默认环境没有 paddleocr,用替身顶替第三方的引擎类,它失败时抛的是真实 PaddleOCR 2.10 下载失败的原话):识别器层的错误码与原因、原因消除后重新加载、经 HTTP 的答复与日志里的调用栈。真实模型冒烟 2 条(`test_ocr_models_that_cannot_be_loaded_real`,服务进程内 / 工作进程各一条;真实服务进程,家目录下的 `.paddleocr` 是个文件,PaddleOCR 连模型目录都建不出来):答复是 `MODEL_LOAD_FAILED`;把文件拿掉、把模型拷到位之后不重启,下一个请求识别成功。本机替代环境里换回修改前的代码两条都是红的(答复分别是上面「现象」里的两句)。
 
+### 配置项(环境变量)写错:一屏调用栈,还可能把密钥带进启动日志
+
+- **现象**:给预加载做真实运行时,`OYE_PRELOAD_MODELS=game_a`(列表没写成 JSON)让 `ocr-yolo serve` 打印 48 行调用栈、退出码 1,最后一行是 `SettingsError: error parsing value for field "preload_models" from source "EnvSettingsSource"`——要自己从字段名反推是哪个环境变量,也没说该怎么写。`OYE_MAX_WORKERS=abc` 这类是 24 行。三个命令(`serve` / `infer` / `mcp`)都一样。顺着查下去还有一处更要紧的:pydantic 的报错会带出写的内容——`OYE_API_KEYS='"sk-…"'`(写成了一个字符串、不是列表)时输出里有 `input_value='sk-…'`,`OYE_API_KEY_NAMES='{"sk-…": 5}'` 时有 `api_key_names.sk-…`,密钥原文就这样进了启动日志(用修改前的代码实测,两种各 1 行)。
+- **根因**:配置项由 pydantic-settings 读取,读不出来时抛它自己的异常,命令行入口没有接。此前只接了配置**文件**(`models.yaml` / `templates.yaml`)写错的情形。
+- **修法**:`cli.main()` 在分发命令之前先读一遍配置项(`settings.bad_settings_report()`),读不出来就在标准错误上说明、返回 2。说明只用 pydantic 给的「哪一项、哪一种错、约束是多少」,不用它带的输入值,字典的键也不写:
+  - 列表 / 字典没写成 JSON:`OYE_PRELOAD_MODELS(环境变量)的值不是合法的 JSON:列表要写成 ["a", "b"] 这样`;写在 `.env` 里的会说「(.env 文件)」。
+  - 类型、范围、可选值不对:`OYE_MAX_WORKERS 要填整数`、`OYE_MAX_WORKERS 不能小于 1`、`OYE_DEVICE 只能是 auto、cpu、cuda 之一`、`OYE_API_KEYS 里的每一项都要填字符串`;这类错误看不出值是从哪读来的,另起一行提示「配置项写在环境变量里,或者启动目录下的 .env 文件里」。几处写错一次列全。
+  - pydantic-settings 的那个异常类在各版本里导出的位置不一样(声明的最低版本 2.2 在 `sources` 里,锁定的 2.14 在顶层;两个版本的安装包都看过),所以按它们共同的基类 `ValueError` 接,不导入它。
+- **验证**:默认用例 19 条(`test_cli.py`):10 种写错各自的第一行说明;4 种含密钥的写法,输出里都没有密钥原文;几处写错全部列出;写在 `.env` 里的指明来源;真实运行三个命令各一次(退出码 2、没有调用栈、标准输出为空——`mcp` 的标准输出是协议通道)。修复前 19 条全红(抛出的是 `SettingsError` / `ValidationError`)。
+
 ### 开放词汇检测的文字编码器加载不了:只回一个含糊的 500,预加载时是几十行调用栈
 
 - **现象**:给部署文档写「开放词汇模型的文字编码器从哪来」时,拿真实服务试了不能联网的机器(把服务进程的代理指到一个不通的端口):编码器文件(`ViT-B-32.pt`,约 350 MB,第一次用时下载)不在位时,`/v1/detect/open` 返回 `500 INTERNAL`「服务内部错误,请凭 request_id 查服务日志」;启动时预加载点了这个模型,`ocr-yolo serve` 打印 79 行调用栈、退出码 1。和文字识别的模型加载不了(本批次已修)是同一类问题。另外,文件该放在哪并不显然:目录由 ultralytics 自己的设置 `weights_dir` 决定,操作的人未必知道。
