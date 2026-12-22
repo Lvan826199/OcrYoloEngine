@@ -23,7 +23,7 @@ https://github.com/othneildrew/Best-README-Template
 <!-- 徽章（占位，待 CI / License 等就绪后替换为真实徽章） -->
 
 ![语言](https://img.shields.io/badge/language-Python-blue)
-![版本](https://img.shields.io/badge/version-0.3.0-blue)
+![版本](https://img.shields.io/badge/version-0.4.0-blue)
 ![状态](https://img.shields.io/badge/status-Ready-brightgreen)
 ![许可证](https://img.shields.io/badge/license-MIT-green)
 
@@ -67,7 +67,7 @@ https://github.com/othneildrew/Best-README-Template
 
 四种方式用**同一套接口、返回同一种格式**的结果——坐标、文字、把握程度,拿来就能用。
 
-> ℹ️ 当前版本 **v0.3.0**:网页接口 + 四种识别(含 YOLO-World 开放词汇零训练检测) + 结果缓存 + 多方式合并 + 调试标注图 + 监控指标,默认 962 个测试全绿(少数只针对某个平台的用例在其他平台上跳过)，另有 37 个真实模型冒烟测试(Linux 与 Windows 各跑一遍)。模板匹配开箱即用(自带示例),YOLO 自带通用模型 `yolov8n`;要用自己的模型/模板时从 `configs/*.yaml.example` 复制一份再改。详见 [开发文档](#开发文档)。
+> ℹ️ 当前版本 **v0.4.0**:网页接口 + MCP 服务 + 四种识别(含 YOLO-World 开放词汇零训练检测) + 结果缓存 + 多方式合并 + 调试标注图 + 监控指标 + 训练工具链,默认 962 个测试全绿(少数只针对某个平台的用例在其他平台上跳过)，另有 37 个真实模型冒烟测试(Linux 与 Windows 各跑一遍)。模板匹配开箱即用(自带示例),YOLO 自带通用模型 `yolov8n`;要用自己的模型/模板时从 `configs/*.yaml.example` 复制一份再改。详见 [开发文档](#开发文档)。
 
 <p align="right">(<a href="#readme-top">回到顶部</a>)</p>
 
@@ -177,7 +177,7 @@ AI 助手规则以 `CLAUDE.md` 为唯一权威源；`AGENTS.md` 只作为 Codex 
 
 ---
 
-### 已完成（v0.3.0）
+### 已完成（v0.4.0）
 
 - [x] 搭建项目骨架与依赖管理（uv）
 - [x] 接入 YOLO 检测模块（含模型注册表 + 按需加载 + 热卸载/重载）
@@ -195,12 +195,12 @@ AI 助手规则以 `CLAUDE.md` 为唯一权威源；`AGENTS.md` 只作为 Codex 
 - [x] 自定义 YOLO 模型训练端到端教程（`training/README.md`，含 AI 辅助标注建议、labelImg 步骤、零标注 demo 数据集生成器，CPU 实测全流程跑通）
 - [x] YOLO-World 开放词汇检测（`/v1/detect/open`，传文字提示词零训练检测，含并发提示词安全与缓存区分）
 - [x] MCP 服务封装（`ocr-yolo mcp`，识别能力做成 MCP 工具供 Claude Code 等 AI Agent 直接调用）
-- [x] OCR 进程隔离（未发布，默认关闭）：`OYE_OCR_WORKERS` 把 OCR 放进独立的工作进程，OCR 忙的时候不再拖慢模板匹配等其他请求；三个平台的实测与内存代价见 `docs/部署文档.md` 6.2
-- [x] 不可信图片输入加固（未发布）：解码之前核对格式、尺寸与文件结构，超大、损坏、刻意构造的图片不再能占满内存或让进程崩溃（137 KB 的 PNG 此前在被拒绝前占 853 MB）；默认只接受 PNG / JPEG / BMP / GIF / WebP。做法与实测见 `docs/部署文档.md` 7.1、`docs/设计与决策.md` ADR 0014
-- [x] 训练工具链与不重启换模型（未发布）：数据集体检 / 划分、训练后一步登记、评估与新旧对比、预标注、伪标签自训练（`training/README.md`，教程里的输出与数字都来自真实运行）；训练结果按服务的口径报告（照服务的方式实际预测、逐框核对，mAP 很高但接到服务上多报 / 漏报的模型一眼看得出）；`POST /v1/models/reload-config` 让新登记的模型不重启就生效。取舍见 `docs/设计与决策.md` ADR 0015 / 0016
-- [x] 启动时预加载（未发布，默认关闭）：`OYE_PRELOAD_OCR` / `OYE_PRELOAD_MODELS` 让服务在打开端口之前把文字识别、点了名的模型加载好，头一个请求不用再等（实测文字识别 3.7~3.8 → 0.9 秒，全新的机器上不再因为等下载而超时）；加载不了就不启动。实测与用法见 `docs/部署文档.md` 6.3
-- [x] 容器镜像真实构建与瘦身（未发布）：流水线真实构建 CPU / GPU 两个镜像并在容器里跑识别（两个镜像自 v0.3.0 起其实构建不出来，已修）；去掉留在镜像里的安装缓存，CPU 镜像改装不带 CUDA 运行库的 torch（依赖组 `yolo-cpu`），`docker image ls` 报告的大小 27.7 → 4 GB。见 `docs/部署文档.md` 3.4
-- [x] 性能优化批次（未发布）：模板匹配多核并行（单请求快 3~5 倍，结果逐位不变）、缓存命中免解码、模板可配置匹配尺度（`scales`）、YOLO / OCR 输入通道修正；实测数字与复现脚本见 `docs/bug修复日志.md`、`scripts/bench_template.py`、`scripts/bench_http.py`
+- [x] OCR 进程隔离（v0.4.0，默认关闭）：`OYE_OCR_WORKERS` 把 OCR 放进独立的工作进程，OCR 忙的时候不再拖慢模板匹配等其他请求；三个平台的实测与内存代价见 `docs/部署文档.md` 6.2
+- [x] 不可信图片输入加固（v0.4.0）：解码之前核对格式、尺寸与文件结构，超大、损坏、刻意构造的图片不再能占满内存或让进程崩溃（137 KB 的 PNG 此前在被拒绝前占 853 MB）；默认只接受 PNG / JPEG / BMP / GIF / WebP。做法与实测见 `docs/部署文档.md` 7.1、`docs/设计与决策.md` ADR 0014
+- [x] 训练工具链与不重启换模型（v0.4.0）：数据集体检 / 划分、训练后一步登记、评估与新旧对比、预标注、伪标签自训练（`training/README.md`，教程里的输出与数字都来自真实运行）；训练结果按服务的口径报告（照服务的方式实际预测、逐框核对，mAP 很高但接到服务上多报 / 漏报的模型一眼看得出）；`POST /v1/models/reload-config` 让新登记的模型不重启就生效。取舍见 `docs/设计与决策.md` ADR 0015 / 0016
+- [x] 启动时预加载（v0.4.0，默认关闭）：`OYE_PRELOAD_OCR` / `OYE_PRELOAD_MODELS` 让服务在打开端口之前把文字识别、点了名的模型加载好，头一个请求不用再等（实测文字识别 3.7~3.8 → 0.9 秒，全新的机器上不再因为等下载而超时）；加载不了就不启动。实测与用法见 `docs/部署文档.md` 6.3
+- [x] 容器镜像真实构建与瘦身（v0.4.0）：流水线真实构建 CPU / GPU 两个镜像并在容器里跑识别（两个镜像自 v0.3.0 起其实构建不出来，已修）；去掉留在镜像里的安装缓存，CPU 镜像改装不带 CUDA 运行库的 torch（依赖组 `yolo-cpu`），`docker image ls` 报告的大小 27.7 → 4 GB。见 `docs/部署文档.md` 3.4
+- [x] 性能优化批次（v0.4.0）：模板匹配多核并行（单请求快 3~5 倍，结果逐位不变）、缓存命中免解码、模板可配置匹配尺度（`scales`）、YOLO / OCR 输入通道修正；实测数字与复现脚本见 `docs/bug修复日志.md`、`scripts/bench_template.py`、`scripts/bench_http.py`
 
 ### 规划中
 

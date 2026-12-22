@@ -7,6 +7,8 @@
 
 ## [未发布]
 
+## [0.4.0] - 2026-12-22
+
 ### 性能
 - **文字识别可以放进独立工作进程（`OYE_OCR_WORKERS`，默认 `0` 即关闭）**：PaddleOCR 识别期间几乎全程占着 Python 的全局锁，同一个进程里的其他请求只能等，文字识别自己也只能一个一个来。设成 `N` 后文字识别在 N 个独立进程里跑：有文字识别同时在跑时，1080p 模板匹配请求的中位延迟在三个实测环境分别从 287 → 171 ms（Linux）、441 → 280 ms（Windows）、872 → 111 ms（macOS）；多个进程还能同时识别（4 路并发吞吐，2 个进程对比进程内：Linux 7.93 → 9.35 次/秒，Windows 5.70 → 7.19；核多的 macOS 开发机上 4 个进程是 1.17 → 3.20）。调用方无感：同一个地址、同一套接口、同一种错误体，识别结果与之前逐条相同。代价是内存——每个进程各有一份模型（Linux + paddlepaddle 3.3 实测约 1.6 GB，macOS + 2.6 约 0.45~0.7 GB），以及第一个文字识别请求多等约 1~2 秒（启动工作进程）。另有 `OYE_OCR_WORKER_THREADS` 控制每个工作进程的推理线程数（默认不配置）。什么时候开、配几见部署文档 6.2，取舍见 ADR 0013。
 - **排队等同一个模型的请求不再占住工作线程**：之前同一个模型排队的 N 个请求会占住 N 个工作线程（1 个在跑，其余干等），默认 4 个工作线程时 4 个文字识别请求就能让模板匹配、YOLO 请求无线程可用。现在排队发生在请求自己的线程里，拿到名额才进线程池。
@@ -183,6 +185,8 @@
 - 启动时打印 `http://localhost:端口/docs` 地址（不再显示 `0.0.0.0`，Windows 浏览器无法访问）。
 - 访问根路径 `/` 自动跳转到 `/docs` 接口文档页面（之前返回 404）。
 
-[未发布]: https://gitee.com/xiaozai-van-liu/OcrYoloEngine/compare/v0.2.1...HEAD
+[未发布]: https://gitee.com/xiaozai-van-liu/OcrYoloEngine/compare/v0.4.0...HEAD
+[0.4.0]: https://gitee.com/xiaozai-van-liu/OcrYoloEngine/compare/v0.3.0...v0.4.0
+[0.3.0]: https://gitee.com/xiaozai-van-liu/OcrYoloEngine/compare/v0.2.1...v0.3.0
 [0.2.1]: https://gitee.com/xiaozai-van-liu/OcrYoloEngine/compare/v0.2.0...v0.2.1
 [0.2.0]: https://gitee.com/xiaozai-van-liu/OcrYoloEngine/releases/tag/v0.2.0
