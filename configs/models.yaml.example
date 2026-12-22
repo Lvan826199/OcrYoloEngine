@@ -51,7 +51,8 @@ models:
   #     1: coin
 
   # 开放词汇检测模型(YOLO-World):传文字提示词(classes)即可检测,无需训练。
-  # 权重不入库,首次使用自动下载(约 25MB);首次 set_classes 需要 CLIP 文本编码器。
+  # 权重不入库,首次使用自动下载(约 25MB);第一次用还要下载文字编码器(CLIP,约 350MB),
+  # 下载期间的请求会超时——放在哪、离线环境怎么办,见 docs/部署文档.md 第 2 节。
   yolov8s-world:
     path: yolov8s-worldv2.pt
     version: v2
